@@ -82,3 +82,13 @@ test('a card renames or removes its piles together, and one variation can leave 
   assert.deepEqual(data.pools,{});assert.deepEqual(data.mappings,{});
   await driver.close();
 });
+test('a batch sends only the listings it names',async()=>{
+  const {driver,repo}=await fixture();const writes=[];
+  const etsy={inventory:async listing=>structuredClone(catalog[Number(listing)-1].inventory),update:async(listing,body)=>{
+    writes.push(listing);
+    return {products:body.products.map(p=>({...p,product_id:Number(listing)*100,offerings:p.offerings.map(o=>({...o,price:{amount:Math.round(o.price*100),divisor:100}}))}))};
+  }};
+  const result=await syncService(repo,etsy,true).drain({only:['2']});
+  assert.deepEqual(writes,['2']);assert.equal(result.remaining,1);
+  await driver.close();
+});

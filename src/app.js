@@ -96,7 +96,7 @@ export async function createApp(env=process.env,options={}){
         }
         if(path==='/api/threshold'){await repo.mutate(d=>setLowAt(d,input));return json({updated:true})}
         if(path==='/api/dismiss'){await repo.mutate(d=>{delete d.issues[String(input.key)]});return json({updated:true})}
-        if(path==='/api/sync'){if(input.confirm!==true)throw Error('Confirmation required');return json(await sync.drain({all:input.all===true}))}
+        if(path==='/api/sync'){if(input.confirm!==true)throw Error('Confirmation required');return json(await sync.drain({all:input.all===true,only:Array.isArray(input.listings)?input.listings.map(String):null}))}
       }
       return json({error:'Not found'},404);
     }catch(error){

@@ -63,15 +63,36 @@ export function render(){
   main.removeAttribute('aria-busy');
   main.replaceChildren(...[app.views[name]()].flat().filter(Boolean));
 }
-// Sends the queue in as many requests as it takes: each stops inside the function's time limit.
+function showProgress(done,total,failed){
+  const box=document.getElementById('progress');
+  box.replaceChildren(
+    h('span',{},'Updating Etsy: '+done+' of '+total+(failed?' · '+failed+' failed':'')),
+    h('progress',{max:total,value:done,'aria-label':'Listings sent to Etsy'}));
+  if(!box.matches(':popover-open'))box.showPopover();
+}
+// Five listings a request keeps the bar moving every few seconds and each request well inside its time limit.
 // Closing the page loses nothing, the rest stays queued.
-export async function sendWaiting(){
-  for(;;){
-    const result=await api('sync',{confirm:true});
-    if(result.busy||!result.pending)return !result.pending;
-    if(!result.results.some(r=>r.status==='synced'))return false;
-    toast('Updating Etsy: '+result.remaining+' listings left…');
+const BATCH=5;
+let sending;
+export function sendWaiting(){
+  sending??=sendQueue().finally(()=>{sending=undefined;document.getElementById('progress').hidePopover()});
+  return sending;
+}
+async function sendQueue(){
+  let queue=Object.keys((await api('status')).outbox);
+  const total=queue.length;
+  let failed=0;
+  while(queue.length){
+    showProgress(total-queue.length,total,failed);
+    const batch=queue.slice(0,BATCH);
+    const result=await api('sync',{confirm:true,listings:batch});
+    if(result.busy)return false;
+    failed+=result.results.filter(r=>r.status==='failed').length;
+    // A listing the request had no time for stays in line; a batch with nothing to report is finished.
+    const handled=new Set(result.results.length?result.results.map(r=>r.listing):batch);
+    queue=queue.filter(listing=>!handled.has(listing));
   }
+  return !Object.keys((await api('status')).outbox).length;
 }
 export async function synced(){
   if(!app.status.live)return 'Saved.';

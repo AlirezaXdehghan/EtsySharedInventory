@@ -18,7 +18,7 @@ export function syncService(repo,etsy,live){
     }
     return {revision:data.stockRevision,plan,next:offset+20<listings.length?offset+20:null};
   }
-  async function drain({all=false}={}){
+  async function drain({all=false,only=null}={}){
     if(!live)throw Error('Live writes disabled');
     const start=Date.now(),lock=crypto.randomUUID();
     const acquired=await repo.mutate(data=>{
@@ -35,7 +35,7 @@ export function syncService(repo,etsy,live){
         if(data.syncLock?.lock!==lock)throw Error('Sync ownership lost');
         // Untried work goes first, so listings that keep failing cannot starve the rest.
         const next=Object.entries(data.outbox).sort(([,a],[,b])=>(a.status==='failed')-(b.status==='failed'))
-          .find(([listing,job])=>!attempted.has(listing+':'+job.revision));
+          .find(([listing,job])=>(!only||only.includes(listing))&&!attempted.has(listing+':'+job.revision));
         if(!next)break;
         const [listing,job]=next;
         attempted.add(listing+':'+job.revision);
