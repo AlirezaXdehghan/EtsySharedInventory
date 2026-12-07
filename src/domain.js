@@ -195,6 +195,21 @@ export function buildInventoryUpdate(inventory,listingId,data){
   return {products,price_on_property:inventory.price_on_property??[],quantity_on_property:quantityProperties,sku_on_property:inventory.sku_on_property??[],...(inventory.readiness_state_on_property?{readiness_state_on_property:inventory.readiness_state_on_property}:{})};
 }
 
+// Names the first field that disagrees, so a refused verification can be acted on.
+function firstDifference(sent,got){
+  if(sent.length!==got.length)return 'sent '+sent.length+' variations, got '+got.length;
+  const i=sent.findIndex((p,n)=>JSON.stringify(p)!==JSON.stringify(got[n]));
+  const a=sent[i],b=got[i];
+  if(a.signature!==b.signature)return 'options sent '+a.signature+', got '+b.signature;
+  if(a.sku!==b.sku)return 'SKU sent "'+a.sku+'", got "'+b.sku+'"';
+  if(a.offerings.length!==b.offerings.length)return 'offering count differs';
+  for(const [n,offering] of a.offerings.entries()){
+    for(const field of Object.keys(offering)){
+      if(offering[field]!==b.offerings[n][field])return field+' sent '+offering[field]+', got '+b.offerings[n][field];
+    }
+  }
+  return 'unknown field';
+}
 export function verifyInventoryUpdate(expected,actual){
   if(!Array.isArray(actual?.products))throw Error('Etsy write could not be verified');
   const canonical=products=>products.filter(p=>!p.is_deleted).map(p=>({
@@ -202,7 +217,8 @@ export function verifyInventoryUpdate(expected,actual){
       quantity:o.quantity,is_enabled:o.is_enabled,price:typeof o.price==='number'?o.price:o.price?.amount/o.price?.divisor,readiness_state_id:o.readiness_state_id??null
     })).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))
   })).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
-  if(JSON.stringify(canonical(expected.products))!==JSON.stringify(canonical(actual.products)))throw Error('Etsy returned different inventory; review and retry');
+  const sent=canonical(expected.products),got=canonical(actual.products);
+  if(JSON.stringify(sent)!==JSON.stringify(got))throw Error('Etsy returned different inventory: '+firstDifference(sent,got));
 }
 
 export function quantityChanges(inventory,body){

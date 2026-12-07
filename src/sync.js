@@ -47,8 +47,13 @@ export function syncService(repo,etsy,live){
           if(current.syncLock?.lock!==lock||current.outbox[listing]?.revision!==job.revision)continue;
           const result=await etsy.update(listing,body);
           // Etsy may replace product IDs after a write; preserve aliases from the returned inventory.
-          const after=Array.isArray(result?.products)?result:await etsy.inventory(listing);
-          verifyInventoryUpdate(body,after);
+          let after=Array.isArray(result?.products)?result:await etsy.inventory(listing);
+          try{verifyInventoryUpdate(body,after)}
+          catch{
+            // The write response is not guaranteed complete: a fresh read decides before the job fails.
+            after=await etsy.inventory(listing);
+            verifyInventoryUpdate(body,after);
+          }
           await repo.mutate(d=>{
             if(d.syncLock?.lock!==lock)return;
             if(d.outbox[listing]?.revision===job.revision){

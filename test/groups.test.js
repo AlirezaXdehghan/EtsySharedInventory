@@ -51,7 +51,7 @@ test('quantity dependency mismatch and provider drift fail closed',async()=>{
   const {driver,repo}=await fixture();const {data}=await repo.read();
   assert.throws(()=>buildInventoryUpdate({...catalog[0].inventory,quantity_on_property:[]},1,data),/conflicts/);
   const plan=buildInventoryUpdate(catalog[0].inventory,1,data);
-  assert.throws(()=>verifyInventoryUpdate(plan,catalog[0].inventory),/different/);
+  assert.throws(()=>verifyInventoryUpdate(plan,catalog[0].inventory),/different inventory: quantity sent 7, got 9/);
   await driver.close();
 });
 test('a pile can be renamed, merged away and deleted',async()=>{
