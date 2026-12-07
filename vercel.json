@@ -1,8 +1,16 @@
 {
-  "buildCommand": "npm run build",
+  "framework": null,
+  "buildCommand": "npm run build && npm run db:deploy:postgres",
+  "outputDirectory": "public",
   "rewrites": [
-    {"source": "/((?!api/).*)", "destination": "/api/app"},
-    {"source": "/api/:path*", "destination": "/api/app"}
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/api/app"
+    },
+    {
+      "source": "/api/:path*",
+      "destination": "/api/app"
+    }
   ],
   "functions": {
     "api/app.js": {
