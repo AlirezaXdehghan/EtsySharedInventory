@@ -1,0 +1,95 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../generated/postgres"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model InventoryState {
+  id            Int     @id
+  version       Int     @default(0)
+  stockRevision Int     @default(0)
+  approved      Boolean @default(false)
+  token         String?
+  oauthState    String?
+  oauthVerifier String?
+  oauthExpires  BigInt?
+  syncLock      String?
+  syncStarted   BigInt?
+}
+
+model InventoryGroup {
+  key      String @id
+  quantity Int
+  label    String
+  brand    String @default("")
+  garment  String @default("")
+  color    String @default("")
+  size     String @default("")
+  members  InventoryMember[]
+}
+
+model InventoryMember {
+  key         String @id
+  listingId   String
+  productId   String
+  pool        String
+  units       Int
+  signature   String?
+  sku         String?
+  group       InventoryGroup @relation(fields: [pool], references: [key], onDelete: Restrict)
+  aliases     ProductAlias[]
+
+  @@index([listingId])
+  @@index([pool])
+}
+
+model ProductAlias {
+  memberKey String
+  productId String
+  member    InventoryMember @relation(fields: [memberKey], references: [key], onDelete: Cascade)
+
+  @@id([memberKey, productId])
+  @@index([productId])
+}
+
+model PaidOrder {
+  receiptId String @id
+  eventId   String
+  demands   OrderDemand[]
+}
+
+model OrderDemand {
+  receiptId String
+  poolKey   String
+  quantity  Int
+  order     PaidOrder @relation(fields: [receiptId], references: [receiptId], onDelete: Restrict)
+
+  @@id([receiptId, poolKey])
+}
+
+model WebhookEvent {
+  eventId   String @id
+  receiptId String
+  status    String
+
+  @@index([receiptId])
+}
+
+model ReviewIssue {
+  key     String @id
+  reason  String
+  eventId String
+}
+
+model SyncJob {
+  listingId String @id
+  revision  Int
+  status    String
+  attempts  Int
+  error     String?
+}

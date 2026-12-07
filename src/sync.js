@@ -1,0 +1,69 @@
+import {buildInventoryUpdate,rememberAliases,queueListings,listingMembers,verifyInventoryUpdate} from './domain.js';
+const LEASE_MS=125000;
+const MAX_RUN_MS=45000;
+export function syncService(repo,etsy,live){
+  async function preview(){
+    const {data}=await repo.read();
+    if(!data.approved)throw Error('Approve mappings first');
+    const plan=[];
+    for(const listing of [...new Set(Object.keys(data.mappings).map(k=>k.split(':')[0]))]){
+      try{plan.push({listing,body:buildInventoryUpdate(await etsy.inventory(listing),listing,data)})}
+      catch(error){plan.push({listing,error:error.message})}
+    }
+    return {mode:'preview',revision:data.stockRevision,plan};
+  }
+  async function drain({all=false}={}){
+    if(!live)throw Error('Live writes disabled');
+    const start=Date.now(),lock=crypto.randomUUID();
+    const acquired=await repo.mutate(data=>{
+      if(!data.approved)throw Error('Approve mappings first');
+      if(all)queueListings(data,Object.keys(data.mappings).map(k=>k.split(':')[0]));
+      if(data.syncLock&&start-data.syncLock.started<LEASE_MS)return false;
+      data.syncLock={lock,started:start};return true;
+    });
+    if(!acquired)return {mode:'live',busy:true,pending:true};
+    const attempted=new Set(),results=[];
+    try{
+      while(Date.now()-start<MAX_RUN_MS){
+        const {data}=await repo.read();
+        if(data.syncLock?.lock!==lock)throw Error('Sync ownership lost');
+        const next=Object.entries(data.outbox).find(([listing,job])=>!attempted.has(listing+':'+job.revision));
+        if(!next)break;
+        const [listing,job]=next;
+        attempted.add(listing+':'+job.revision);
+        try{
+          // Removed listings are no longer under management and are never written.
+          if(!listingMembers(data,listing).length){
+            await repo.mutate(d=>{if(d.outbox[listing]?.revision===job.revision)delete d.outbox[listing]});continue;
+          }
+          const before=await etsy.inventory(listing);
+          const body=buildInventoryUpdate(before,listing,data);
+          const current=(await repo.read()).data;
+          if(current.syncLock?.lock!==lock||current.outbox[listing]?.revision!==job.revision)continue;
+          const result=await etsy.update(listing,body);
+          // Etsy may replace product IDs after a write; preserve aliases from the returned inventory.
+          const after=Array.isArray(result?.products)?result:await etsy.inventory(listing);
+          verifyInventoryUpdate(body,after);
+          await repo.mutate(d=>{
+            if(d.syncLock?.lock!==lock)return;
+            if(d.outbox[listing]?.revision===job.revision){
+              rememberAliases(d,listing,after);delete d.outbox[listing];
+            }
+          });
+          results.push({listing,status:'synced'});
+        }catch(error){
+          await repo.mutate(d=>{
+            const current=d.outbox[listing];
+            if(d.syncLock?.lock===lock&&current?.revision===job.revision){
+              current.status='failed';current.attempts++;current.error=String(error.message).slice(0,250);
+            }
+          });
+          results.push({listing,status:'failed',error:error.message});
+        }
+      }
+    }finally{await repo.mutate(d=>{if(d.syncLock?.lock===lock)delete d.syncLock})}
+    const remaining=(await repo.read()).data.outbox;
+    return {mode:'live',results,pending:Object.keys(remaining).length>0,remaining:Object.keys(remaining).length};
+  }
+  return {preview,drain};
+}

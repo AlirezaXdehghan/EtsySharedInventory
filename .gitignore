@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+*.sqlite*
+node_modules/
+.vercel/
+generated/
+*.db
+*.db-journal
+.test-template.db

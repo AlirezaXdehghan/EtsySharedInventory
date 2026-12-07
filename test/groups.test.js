@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {sqliteDriver,repository} from '../src/db.js';
+import {approveMapping,adjustGroup,catalogMembers,applyReceipt,buildInventoryUpdate,verifyInventoryUpdate} from '../src/domain.js';
+import {syncService} from '../src/sync.js';
+const property=(color='Black')=>[{property_id:200,scale_id:null,value_ids:[color==='Black'?1:2],values:[color]}];
+function product(product_id,sku,color='Black',is_enabled=true,quantity=9){return {product_id,sku,property_values:property(color),offerings:[{quantity,is_enabled,price:{amount:1299,divisor:100},readiness_state_id:10}]}}
+const inventory=(...products)=>({products,quantity_on_property:[200],price_on_property:[200],sku_on_property:[200]});
+const catalog=[{listingId:1,title:'Design A',inventory:inventory(product(11,'SKU_A'),product(12,'DISABLED','Blue',false,0))},{listingId:2,title:'Design B',inventory:inventory(product(21,'SKU_B'))}];
+const approval={pools:[{key:'black-m',label:'Black M',brand:'Gildan',garment:'sweatshirt',color:'Black',size:'M',quantity:7}],mappings:[{listingId:1,productId:11,pool:'black-m',units:1},{listingId:2,productId:21,pool:'black-m',units:1}]};
+async function fixture(){const driver=sqliteDriver();const repo=await repository(driver);await repo.mutate(d=>approveMapping(d,approval,catalogMembers(catalog)));return {driver,repo}}
+test('flexible group preserves distinct SKUs, disabled offering and untouched quantities',async()=>{
+  const {driver,repo}=await fixture();const {data}=await repo.read();
+  const a=buildInventoryUpdate(catalog[0].inventory,1,data),b=buildInventoryUpdate(catalog[1].inventory,2,data);
+  assert.equal(a.products[0].sku,'SKU_A');assert.equal(b.products[0].sku,'SKU_B');
+  assert.equal(a.products[0].offerings[0].quantity,7);assert.equal(b.products[0].offerings[0].quantity,7);
+  assert.equal(a.products[1].offerings[0].is_enabled,false);assert.equal(a.products[1].offerings[0].quantity,0);
+  assert.equal(a.products[1].sku,'DISABLED');await driver.close();
+});
+test('stale edit fails and outbox records all member listings',async()=>{
+  const {driver,repo}=await fixture();const {data}=await repo.read();
+  await repo.mutate(d=>adjustGroup(d,{pool:'black-m',quantity:6,revision:data.stockRevision}));
+  await assert.rejects(repo.mutate(d=>adjustGroup(d,{pool:'black-m',quantity:99,revision:data.stockRevision})),/refresh/);
+  const now=(await repo.read()).data;
+  assert.equal(now.pools['black-m'].quantity,6);assert.deepEqual(Object.keys(now.outbox),['1','2']);await driver.close();
+});
+test('partial failure and manual retry only replay pending listings; ID churn remembered',async()=>{
+  const {driver,repo}=await fixture();let fail=true;const writes=[];
+  const etsy={inventory:async listing=>structuredClone(catalog[Number(listing)-1].inventory),update:async(listing,body)=>{
+    writes.push(listing);if(listing==='2'&&fail)throw Error('rate limit');
+    return {products:body.products.map((p,i)=>({...p,product_id:Number(listing)*100+i,offerings:p.offerings.map(o=>({...o,price:{amount:Math.round(o.price*100),divisor:100}}))}))};
+  }};
+  const sync=syncService(repo,etsy,true);
+  const first=await sync.drain();assert.equal(first.pending,true);assert.deepEqual(Object.keys((await repo.read()).data.outbox),['2']);
+  fail=false;const second=await sync.drain();assert.equal(second.pending,false);assert.deepEqual(writes,['1','2','2']);
+  const receipt={receipt_id:999,is_paid:true,transactions:[{listing_id:1,product_id:100,quantity:1}]};
+  assert.equal((await repo.mutate(d=>applyReceipt(d,receipt,'e'))).allocated,true);
+  assert.equal((await repo.read()).data.pools['black-m'].quantity,6);await driver.close();
+});
+test('concurrent drain does not launch competing Etsy writes; newer revision stays queued',async()=>{
+  const {driver,repo}=await fixture();let release;const gate=new Promise(r=>release=r);let started;const begin=new Promise(r=>started=r);
+  const etsy={inventory:async listing=>structuredClone(catalog[Number(listing)-1].inventory),update:async(listing,body)=>{started();await gate;return {products:body.products.map((p,i)=>({...p,product_id:Number(listing)*100+i}))}}};
+  const sync=syncService(repo,etsy,true);const first=sync.drain();await begin;
+  await repo.mutate(d=>adjustGroup(d,{pool:'black-m',quantity:3,revision:d.stockRevision}));
+  assert.equal((await sync.drain()).busy,true);release();await first;
+  assert.equal((await repo.read()).data.pools['black-m'].quantity,3);await driver.close();
+});
+test('quantity dependency mismatch and provider drift fail closed',async()=>{
+  const {driver,repo}=await fixture();const {data}=await repo.read();
+  assert.throws(()=>buildInventoryUpdate({...catalog[0].inventory,quantity_on_property:[]},1,data),/conflicts/);
+  const plan=buildInventoryUpdate(catalog[0].inventory,1,data);
+  assert.throws(()=>verifyInventoryUpdate(plan,catalog[0].inventory),/different/);
+  await driver.close();
+});

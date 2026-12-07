@@ -1,0 +1,13 @@
+{
+  "buildCommand": "npm run build",
+  "rewrites": [
+    {"source": "/((?!api/).*)", "destination": "/api/app"},
+    {"source": "/api/:path*", "destination": "/api/app"}
+  ],
+  "functions": {
+    "api/app.js": {
+      "maxDuration": 60,
+      "includeFiles": "generated/**"
+    }
+  }
+}
