@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {sqliteDriver,repository} from '../src/db.js';
-import {approveMapping,adjustGroup,editGroup,catalogMembers,applyReceipt,buildInventoryUpdate,verifyInventoryUpdate} from '../src/domain.js';
+import {approveMapping,adjustGroup,editGroup,editGrouping,catalogMembers,applyReceipt,buildInventoryUpdate,verifyInventoryUpdate} from '../src/domain.js';
 import {syncService} from '../src/sync.js';
 const property=(color='Black')=>[{property_id:200,scale_id:null,value_ids:[color==='Black'?1:2],values:[color]}];
 function product(product_id,sku,color='Black',is_enabled=true,quantity=9){return {product_id,sku,property_values:property(color),offerings:[{quantity,is_enabled,price:{amount:1299,divisor:100},readiness_state_id:10}]}}
@@ -63,6 +63,19 @@ test('a pile can be renamed, merged away and deleted',async()=>{
   assert.equal(data.pools.ash.quantity,9);assert.equal(data.pools['black-m'],undefined);
   assert.deepEqual(Object.values(data.mappings).map(m=>m.pool),['ash','ash']);
   await edit({pool:'ash',remove:true});
+  ({data}=await repo.read());
+  assert.deepEqual(data.pools,{});assert.deepEqual(data.mappings,{});
+  await driver.close();
+});
+test('a card renames or removes its piles together, and one variation can leave its pile',async()=>{
+  const {driver,repo}=await fixture();
+  const edit=input=>repo.mutate(d=>editGrouping(d,{revision:d.stockRevision,...input}));
+  await edit({unlink:'1:11'});
+  let {data}=await repo.read();
+  assert.deepEqual(Object.keys(data.mappings),['2:21']);assert.equal(data.pools['black-m'].quantity,7);
+  await edit({pools:['black-m'],garment:'hoodie',brand:''});
+  assert.equal((await repo.read()).data.pools['black-m'].label,'hoodie · Black · M');
+  await edit({pools:['black-m'],remove:true});
   ({data}=await repo.read());
   assert.deepEqual(data.pools,{});assert.deepEqual(data.mappings,{});
   await driver.close();

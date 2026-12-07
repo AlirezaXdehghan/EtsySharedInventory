@@ -26,6 +26,7 @@ a{color:var(--blue)}
 .icon.warning{--glyph:url(/icons/warning.svg)}.icon.error{--glyph:url(/icons/error.svg)}.icon.sync{--glyph:url(/icons/sync.svg)}
 .icon.link{--glyph:url(/icons/link.svg)}.icon.refresh{--glyph:url(/icons/refresh.svg)}.icon.add_box{--glyph:url(/icons/add_box.svg)}
 .icon.chevron_right{--glyph:url(/icons/chevron_right.svg)}.icon.visibility{--glyph:url(/icons/visibility.svg)}
+.icon.edit{--glyph:url(/icons/edit.svg)}.icon.delete{--glyph:url(/icons/delete.svg)}
 
 button,.button,input,select{font:inherit;color:inherit;min-height:44px;border:0;border-radius:12px}
 button,.button{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 16px;background:var(--fill);font-weight:500;text-decoration:none;cursor:pointer;transition:filter .1s ease-out}

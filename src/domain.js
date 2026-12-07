@@ -69,6 +69,22 @@ export function editGroup(data,input){
   // Bumps the revision so another open screen cannot save over the new name.
   queueListings(data,[]);
 }
+// A whole card at once (delete, or rename garment and brand), or one variation off its pile.
+export function editGrouping(data,input){
+  if(input.unlink!==undefined){
+    if(input.revision!==(data.stockRevision??0))throw Error('Inventory changed; refresh and review before saving');
+    if(!Object.hasOwn(data.mappings,input.unlink))throw Error('Unknown variation');
+    delete data.mappings[input.unlink];
+    return queueListings(data,[]);
+  }
+  if(!Array.isArray(input.pools))return editGroup(data,input);
+  let {revision}=input;
+  for(const pool of input.pools){
+    const g=data.pools[pool];
+    editGroup(data,input.remove===true?{pool,revision,remove:true}:{pool,revision,brand:input.brand,garment:input.garment,color:g?.color,size:g?.size});
+    revision=data.stockRevision;
+  }
+}
 export function approveMapping(data,input,catalog=null){
   if(!Array.isArray(input.pools)||!Array.isArray(input.mappings)||!input.pools.length||!input.mappings.length)throw Error('Groups and members required');
   if(input.revision!==undefined&&input.revision!==(data.stockRevision??0))throw Error('Inventory changed; refresh and review before saving');

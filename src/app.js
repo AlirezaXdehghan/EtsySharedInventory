@@ -1,5 +1,5 @@
 import { driverFromEnvironment,repository } from './db.js';
-import { approveMapping,applyReceipt,adjustGroup,receiveStock,setLowAt,editGroup } from './domain.js';
+import { approveMapping,applyReceipt,adjustGroup,receiveStock,setLowAt,editGrouping } from './domain.js';
 import { catalogFor } from './catalog.js';
 import { asset } from './assets.js';
 import { syncService } from './sync.js';
@@ -91,7 +91,7 @@ export async function createApp(env=process.env,options={}){
           return json({updated:true,...(live?{sync:await sync.drain()}:{})});
         }
         if(path==='/api/group'){
-          await repo.mutate(d=>editGroup(d,input));
+          await repo.mutate(d=>editGrouping(d,input));
           return json({updated:true,...(live?{sync:await sync.drain()}:{})});
         }
         if(path==='/api/threshold'){await repo.mutate(d=>setLowAt(d,input));return json({updated:true})}

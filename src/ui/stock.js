@@ -34,19 +34,58 @@ function matrix(title,groups){
   const colors=[...new Set(groups.map(g=>g.color))].sort();
   const total=groups.reduce((sum,g)=>sum+g.quantity,0);
   return h('section',{className:'card'},
-    h('header',{},h('h2',{},title),h('span',{className:'muted'},total+' pieces')),
+    h('header',{},h('h2',{},title),h('div',{className:'row'},h('span',{className:'muted'},total+' pieces'),
+      // The card edits every pile of the garment, including those the search or filter hides.
+      !view.mode&&button('Edit',()=>cardSheet(title),{glyph:'edit','aria-label':'Edit or remove '+title}))),
     h('div',{className:'scroll'},h('table',{},
       h('thead',{},h('tr',{},h('th',{}),sizes.map(s=>h('th',{scope:'col'},s||'One size')))),
       h('tbody',{},colors.map(color=>h('tr',{},h('th',{scope:'row'},color||'Any color'),
         sizes.map(size=>h('td',{},groups.filter(g=>g.color===color&&g.size===size).map(cell))))))
     )));
 }
+const titleOf=g=>[g.brand,g.garment].filter(Boolean).join(' ')||(g.color||g.size?'Other':g.label);
+async function change(body){
+  const response=await api('group',{revision:app.status.revision,...body});
+  closeSheet();await refresh();return synced(response);
+}
+function cardSheet(title){
+  const members=Object.entries(app.status.pools).filter(([,g])=>titleOf(g)===title);
+  const garment=h('input',{type:'text',maxLength:80,value:members[0][1].garment});
+  const brand=h('input',{type:'text',maxLength:80,value:members[0][1].brand});
+  const remove=(label,keys)=>button('Remove',()=>
+    confirm('Remove '+label+'? Its counts are deleted and its variations stop being tracked. Etsy is not changed.')?change({pools:keys,remove:true}):'',
+    {kind:'danger',glyph:'delete','aria-label':'Remove '+label});
+  const colors=[...new Set(members.map(([,g])=>g.color))].sort();
+  openSheet('Edit '+title,
+    h('label',{className:'field'},'Garment or item',garment),
+    h('label',{className:'field'},'Brand',brand),
+    h('footer',{},button('Rename',()=>change({pools:members.map(([key])=>key),garment:garment.value,brand:brand.value}),{kind:'primary'})),
+    h('h3',{},'Colors'),
+    h('ul',{className:'list'},colors.map(color=>{
+      const keys=members.filter(([,g])=>g.color===color).map(([key])=>key);
+      const name=color||'Any color';
+      return h('li',{},h('span',{},name,h('small',{},keys.length+(keys.length===1?' size':' sizes'))),remove(name+' in '+title,keys));
+    })),
+    h('footer',{},button('Remove whole grouping',()=>
+      confirm('Remove all of '+title+'? Its counts are deleted. Etsy is not changed.')?change({pools:members.map(([key])=>key),remove:true}):'',{kind:'danger',glyph:'delete'})));
+}
+// The stored signature carries the Etsy option names, so no catalog load is needed to read them.
+const optionNames=m=>{
+  try{return JSON.parse(m.signature).flatMap(property=>property[3]).join(' / ')||'Single variant'}
+  catch{return 'Variation '+m.productId}
+};
+function variations(key){
+  const mine=Object.entries(app.status.mappings).filter(([,m])=>m.pool===key);
+  return h('ul',{className:'list'},mine.map(([id,m])=>h('li',{},
+    h('span',{},optionNames(m),h('small',{},h('a',{href:'https://www.etsy.com/listing/'+m.listingId,target:'_blank',rel:'noreferrer'},'Listing '+m.listingId))),
+    button('Remove',()=>change({unlink:id}),{kind:'danger',glyph:'close','aria-label':'Stop tracking '+optionNames(m)}))));
+}
 function results(){
   const groups=matching();
   if(!groups.length)return [h('p',{className:'muted'},'Nothing matches.')];
   const cards=new Map();
   for(const g of groups){
-    const title=[g.brand,g.garment].filter(Boolean).join(' ')||(g.color||g.size?'Other':g.label);
+    const title=titleOf(g);
     cards.set(title,[...(cards.get(title)??[]),g]);
   }
   return [...cards].sort(([a],[b])=>a.localeCompare(b)).map(([title,list])=>matrix(title,list));
@@ -93,8 +132,7 @@ async function details(key){
   const step=by=>{count.value=Math.max(0,Number(count.value)+by)};
   const history=h('ul',{className:'list'},h('li',{className:'muted'},'Loading history…'));
   openSheet(g.label||key,
-    h('p',{className:'muted'},linked(key)+' Etsy variations share this pile.'),
-    h('div',{className:'stepper'},
+        h('div',{className:'stepper'},
       button('',()=>step(-1),{glyph:'remove','aria-label':'One less'}),count,button('',()=>step(1),{glyph:'add','aria-label':'One more'})),
     h('label',{className:'field'},'Warn me at or below',lowAt),
     h('footer',{},button('Save',async()=>{
@@ -104,6 +142,8 @@ async function details(key){
       if(Number(count.value)!==g.quantity)response=await api('stock',{pool:key,quantity:Number(count.value),revision});
       closeSheet();await refresh();return synced(response);
     },{kind:'primary'})),
+    h('h3',{},linked(key)+' Etsy variations share this pile'),
+    variations(key),
     editor(key,g),
     h('h3',{},'History'),history);
   try{

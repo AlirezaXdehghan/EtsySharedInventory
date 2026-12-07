@@ -2,7 +2,7 @@
 import {cpSync,mkdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
-const icons=['inventory_2','sell','history','settings','search','add','remove','close','check','warning','error','sync','link','refresh','add_box','chevron_right','visibility'];
+const icons=['inventory_2','sell','history','settings','search','add','remove','close','check','warning','error','sync','link','refresh','add_box','chevron_right','visibility','edit','delete'];
 mkdirSync(root+'public/icons',{recursive:true});
 mkdirSync(root+'public/fonts',{recursive:true});
 for(const name of icons)cpSync(root+'node_modules/@material-symbols/svg-400/rounded/'+name+'.svg',root+'public/icons/'+name+'.svg');
