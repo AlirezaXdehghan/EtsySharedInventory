@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {sqliteDriver,repository} from '../src/db.js';
-import {approveMapping,adjustGroup,catalogMembers,applyReceipt,buildInventoryUpdate,verifyInventoryUpdate} from '../src/domain.js';
+import {approveMapping,adjustGroup,editGroup,catalogMembers,applyReceipt,buildInventoryUpdate,verifyInventoryUpdate} from '../src/domain.js';
 import {syncService} from '../src/sync.js';
 const property=(color='Black')=>[{property_id:200,scale_id:null,value_ids:[color==='Black'?1:2],values:[color]}];
 function product(product_id,sku,color='Black',is_enabled=true,quantity=9){return {product_id,sku,property_values:property(color),offerings:[{quantity,is_enabled,price:{amount:1299,divisor:100},readiness_state_id:10}]}}
@@ -50,5 +50,20 @@ test('quantity dependency mismatch and provider drift fail closed',async()=>{
   assert.throws(()=>buildInventoryUpdate({...catalog[0].inventory,quantity_on_property:[]},1,data),/conflicts/);
   const plan=buildInventoryUpdate(catalog[0].inventory,1,data);
   assert.throws(()=>verifyInventoryUpdate(plan,catalog[0].inventory),/different/);
+  await driver.close();
+});
+test('a pile can be renamed, merged away and deleted',async()=>{
+  const {driver,repo}=await fixture();
+  const edit=input=>repo.mutate(d=>editGroup(d,{revision:d.stockRevision,...input}));
+  await repo.mutate(d=>{d.pools.ash={quantity:2,label:'Ash',brand:'',garment:'',color:'Ash grey',size:'M'}});
+  await edit({pool:'ash',garment:'sweatshirt',color:'Ash',size:'M'});
+  assert.equal((await repo.read()).data.pools.ash.label,'sweatshirt · Ash · M');
+  await edit({pool:'black-m',into:'ash',quantity:9});
+  let {data}=await repo.read();
+  assert.equal(data.pools.ash.quantity,9);assert.equal(data.pools['black-m'],undefined);
+  assert.deepEqual(Object.values(data.mappings).map(m=>m.pool),['ash','ash']);
+  await edit({pool:'ash',remove:true});
+  ({data}=await repo.read());
+  assert.deepEqual(data.pools,{});assert.deepEqual(data.mappings,{});
   await driver.close();
 });

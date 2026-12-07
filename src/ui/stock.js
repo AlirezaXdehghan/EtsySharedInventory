@@ -50,9 +50,39 @@ function results(){
   return [...cards].sort(([a],[b])=>a.localeCompare(b)).map(([title,list])=>matrix(title,list));
 }
 export function entry(e){
-  const why={order:'Order '+e.ref,received:'Received',count:'Counted'}[e.reason]??e.reason;
+  const why={order:'Order '+e.ref,received:'Received',count:'Counted',merged:'Merged'}[e.reason]??e.reason;
   return h('li',{},h('b',{className:e.delta<0?'down':'up'},(e.delta>0?'+':'')+e.delta),
     h('span',{},e.label,h('small',{},why+' · '+new Date(e.at).toLocaleString())),h('small',{},'now '+e.quantity));
+}
+// Rename, merge and delete: the three things a pile needs once it exists.
+function editor(key,g){
+  const field=(name,label)=>{
+    const input=h('input',{type:'text',maxLength:80,value:g[name]});
+    return {name,input,node:h('label',{className:'field'},label,input)};
+  };
+  const fields=[field('garment','Garment or item'),field('brand','Brand'),field('color','Color'),field('size','Size')];
+  const send=async body=>{
+    const response=await api('group',{pool:key,revision:app.status.revision,...body});
+    closeSheet();await refresh();return synced(response);
+  };
+  const into=h('select',{'aria-label':'Merge into'},h('option',{value:''},'Choose a pile'),
+    Object.entries(app.status.pools).filter(([other])=>other!==key)
+      .sort(([,a],[,b])=>a.label.localeCompare(b.label))
+      .map(([other,o])=>h('option',{value:other},o.label+' ('+o.quantity+')')));
+  const total=h('input',{type:'number',min:0,step:1,inputMode:'numeric'});
+  into.addEventListener('change',()=>{total.value=into.value?app.status.pools[into.value].quantity+g.quantity:''});
+  return h('details',{},h('summary',{},'Edit, merge or delete'),
+    h('div',{className:'editor'},
+      fields.map(f=>f.node),
+      h('footer',{},button('Rename',()=>send(Object.fromEntries(fields.map(f=>[f.name,f.input.value]))))),
+      h('label',{className:'field'},'Same physical stock as another pile? Merge into',into),
+      h('label',{className:'field'},'Pieces after merging',total),
+      h('footer',{},button('Merge',()=>{
+        if(!into.value||total.value==='')throw Error('Choose a pile and its count');
+        return send({into:into.value,quantity:Number(total.value)});
+      })),
+      h('footer',{},button('Delete pile',()=>
+        confirm('Delete this pile? Its variations stop being tracked.')?send({remove:true}):'',{kind:'danger'}))));
 }
 async function details(key){
   const g=app.status.pools[key],revision=app.status.revision;
@@ -72,6 +102,7 @@ async function details(key){
       if(Number(count.value)!==g.quantity)response=await api('stock',{pool:key,quantity:Number(count.value),revision});
       closeSheet();await refresh();return synced(response);
     },{kind:'primary'})),
+    editor(key,g),
     h('h3',{},'History'),history);
   try{
     const entries=(await api('history')).filter(e=>e.pool===key);

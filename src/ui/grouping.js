@@ -13,9 +13,14 @@ export const variantOf=product=>({
 });
 const identity=g=>[g.brand,g.garment,g.color,g.size].map(v=>String(v??'').trim().toLowerCase()).join('|');
 
-// Links every not-yet-linked variant of the chosen listings; existing links are never moved.
-export function groupListings(draft,listings,{brand,garment},newKey){
-  const pools=[...draft.pools],mappings=[...draft.mappings];
+export function untrack(draft,listingIds){
+  return {...draft,mappings:draft.mappings.filter(m=>!listingIds.has(m.listingId))};
+}
+
+// Links the not-yet-linked variants of the chosen listings; `move` regroups the linked ones too.
+export function groupListings(draft,listings,{brand,garment,move=false},newKey){
+  const kept=move?untrack(draft,new Set(listings.map(l=>l.listingId))):draft;
+  const pools=[...kept.pools],mappings=[...kept.mappings];
   const byIdentity=new Map(pools.map(g=>[identity(g),g.key]));
   const linked=new Set(mappings.map(m=>m.listingId+':'+m.productId));
   for(const listing of listings){

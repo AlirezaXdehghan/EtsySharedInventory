@@ -1,5 +1,5 @@
 import {app,h,icon,api,button,openSheet,closeSheet,render,refresh,synced} from './core.js';
-import {groupListings,variantOf} from './grouping.js';
+import {groupListings,untrack,variantOf} from './grouping.js';
 
 const view={listings:null,draft:null,selected:new Set(),open:new Set(),query:'',progress:''};
 const draftFromStatus=()=>({
@@ -61,14 +61,16 @@ function listingCard(listing){
 function groupSheet(){
   const brand=h('input',{type:'text',maxLength:80,placeholder:'Gildan'});
   const garment=h('input',{type:'text',maxLength:80,placeholder:'Sweatshirt'});
+  const move=h('input',{type:'checkbox'});
   openSheet('What are these printed on?',
     h('p',{className:'muted'},'Listings that use the same blank share its stock. Colors and sizes come from their Etsy variations.'),
     h('label',{className:'field'},'Garment or item',garment),
     h('label',{className:'field'},'Brand or model (optional)',brand),
+    h('label',{className:'check'},move,'Also move variations that are already tracked'),
     h('footer',{},button('Group variations',()=>{
       if(!garment.value.trim())throw Error('Name the garment or item');
       const chosen=view.listings.filter(l=>view.selected.has(l.listingId));
-      view.draft=groupListings(view.draft,chosen,{brand:brand.value.trim(),garment:garment.value.trim()},()=>crypto.randomUUID());
+      view.draft=groupListings(view.draft,chosen,{brand:brand.value.trim(),garment:garment.value.trim(),move:move.checked},()=>crypto.randomUUID());
       view.selected.clear();closeSheet();redraw();
       return 'Grouped. Review and save when ready.';
     },{kind:'primary',glyph:'check'})));
@@ -114,6 +116,7 @@ export function listingsView(){
     (view.selected.size>0||changed())&&h('div',{className:'actionbar'},
       h('span',{},view.selected.size?view.selected.size+' selected':'Unsaved changes'),
       h('div',{className:'row'},
+        view.selected.size>0&&button('Untrack selected',()=>{view.draft=untrack(view.draft,view.selected);view.selected.clear();redraw()},{glyph:'remove'}),
         view.selected.size>0&&button('Group selected',groupSheet,{kind:changed()?'':'primary',glyph:'inventory_2'}),
         changed()&&button('Discard',()=>{view.draft=draftFromStatus();redraw()}),
         changed()&&button('Review and save',reviewSheet,{kind:'primary'})))];

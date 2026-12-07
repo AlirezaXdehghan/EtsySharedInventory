@@ -36,6 +36,35 @@ export function setLowAt(data,input){
   if(!count(input.lowAt))throw Error('Invalid count');
   data.pools[input.pool].lowAt=input.lowAt;
 }
+// One edit to one pile: delete it, fold it into another, or rename it.
+export function editGroup(data,input){
+  if(input.revision!==(data.stockRevision??0))throw Error('Inventory changed; refresh and review before saving');
+  const {pool,into}=input;
+  if(!Object.hasOwn(data.pools,pool))throw Error('Unknown group');
+  const members=Object.entries(data.mappings).filter(([,m])=>m.pool===pool);
+  const group=data.pools[pool];
+  if(input.remove===true){
+    for(const [key] of members)delete data.mappings[key];
+    delete data.pools[pool];
+    // The Etsy quantity of an untracked variation is left as it is.
+    return queueListings(data,[]);
+  }
+  if(into!==undefined){
+    if(into===pool||!Object.hasOwn(data.pools,into))throw Error('Choose another group');
+    if(!count(input.quantity))throw Error('Invalid count');
+    const delta=input.quantity-data.pools[into].quantity;
+    data.pools[into].quantity=input.quantity;
+    logStock(data,into,delta,'merged');
+    for(const [,m] of members)m.pool=into;
+    delete data.pools[pool];
+    return queueListings(data,listingsOf(data,new Set([into])));
+  }
+  for(const field of ['brand','garment','color','size'])group[field]=String(input[field]??'').trim().slice(0,80);
+  group.label=[group.brand,group.garment,group.color,group.size].filter(Boolean).join(' · ').slice(0,100);
+  if(!group.label)throw Error('Give the pile a name');
+  // Bumps the revision so another open screen cannot save over the new name.
+  queueListings(data,[]);
+}
 export function approveMapping(data,input,catalog=null){
   if(!Array.isArray(input.pools)||!Array.isArray(input.mappings)||!input.pools.length||!input.mappings.length)throw Error('Groups and members required');
   if(input.revision!==undefined&&input.revision!==(data.stockRevision??0))throw Error('Inventory changed; refresh and review before saving');
