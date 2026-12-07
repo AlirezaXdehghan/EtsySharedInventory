@@ -60,7 +60,7 @@ Run `npm run check`. Tests cover authentication, cross-origin mutation rejection
 ## Using it
 
 - **Stock:** one card per garment, colors down and sizes across. Tap a count to change it, set its low-stock warning and see its history. "Receive delivery" adds a whole shipment at once; "Record sale" takes off what you sold outside Etsy.
-- **Listings:** load from Etsy, select the listings printed on the same blank, and the color × size groups are built from their variations. Single variations can be reassigned.
+- **Listings:** load from Etsy, select the listings printed on the same blank, and the color × size groups are built from their variations. Single variations can be reassigned. After loading, variations that match an existing pile exactly are filled in for review.
 - **Activity:** orders that need you, the sync queue with a preview of what would change, and stock history.
 - A group is not an Etsy SKU and does not modify SKUs. Edits carry a revision; an outdated screen must refresh before saving.
 

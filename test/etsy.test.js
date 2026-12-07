@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {pacedFetch,etsyClient,tokenCipher} from '../src/etsy.js';
-import {groupListings} from '../src/ui/grouping.js';
+import {groupListings,autoMatch,dropVanished} from '../src/ui/grouping.js';
 const reply=(status,headers={})=>({status,headers:new Headers(headers)});
 test('429 waits as told then retries; a daily-quota wait gives up',async()=>{
   const waits=[],queue=[reply(429,{'retry-after':'2'}),reply(200,{'x-limit-per-second':'5'})];
@@ -25,4 +25,27 @@ test('a refused request carries the reason Etsy gave',async()=>{
   const token=tokenCipher(secret).seal({access_token:'a',expiresAt:Date.now()+3600000});
   const client=etsyClient(env,{read:async()=>({data:{token}})},async()=>new Response('{"error":"quantity is invalid"}',{status:400}));
   await assert.rejects(client.inventory('1'),/status 400: quantity is invalid/);
+});
+test('only unambiguous variations are matched automatically',()=>{
+  const option=(property_name,value)=>({property_name,values:[value]});
+  const product=(id,...property_values)=>({product_id:id,property_values});
+  const black=id=>product(id,option('Color','black'),option('Size','M'));
+  const listing=(listingId,title,...products)=>({listingId,title,inventory:{products}});
+  const pool=(key,garment)=>({key,brand:'',garment,color:'Black',size:'M'});
+  const draft={pools:[pool('s','Sweatshirt'),pool('h','Hoodie')],mappings:[]};
+  const result=autoMatch(draft,[
+    listing('1','Cat sweatshirt',black(1),product(2,option('Color','Ash'),option('Size','M'))),
+    listing('2','Sweatshirt or hoodie',black(3)),
+    listing('3','Dog hoodie',product(4,option('Color','Black'),option('Size','M'),option('Style','Zip'))),
+    listing('4','Mystery top',black(5))
+  ]);
+  assert.deepEqual(result.draft.mappings,[{listingId:'1',productId:'1',pool:'s',units:1}]);
+  assert.equal(result.matched,1);
+});
+test('a link to a replaced variation is dropped and matched again',()=>{
+  const listing={listingId:'1',title:'Mystery top',inventory:{products:[{product_id:2,property_values:[{property_name:'Color',values:['Black']},{property_name:'Size',values:['M']}]}]}};
+  const draft={pools:[{key:'s',brand:'',garment:'Sweatshirt',color:'Black',size:'M'}],mappings:[{listingId:'1',productId:'1',pool:'s',units:1},{listingId:'9',productId:'9',pool:'s',units:1}]};
+  const cleaned=dropVanished(draft,[listing]);
+  assert.equal(cleaned.vanished,1);
+  assert.deepEqual(autoMatch(cleaned.draft,[listing],draft.mappings).draft.mappings.map(m=>m.productId),['9','2']);
 });

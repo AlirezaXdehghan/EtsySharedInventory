@@ -1,7 +1,7 @@
 import {app,h,icon,api,button,openSheet,closeSheet,render,refresh,synced} from './core.js';
-import {groupListings,untrack,variantOf} from './grouping.js';
+import {groupListings,untrack,autoMatch,dropVanished,variantOf} from './grouping.js';
 
-const view={listings:null,draft:null,selected:new Set(),open:new Set(),query:'',progress:''};
+const view={listings:null,draft:null,selected:new Set(),open:new Set(),query:'',progress:'',unmatched:false,matched:0,vanished:0};
 const draftFromStatus=()=>({
   revision:app.status.revision,
   pools:Object.entries(app.status.pools).map(([key,g])=>({key,...g})),
@@ -27,6 +27,11 @@ async function load(){
       }
     }
     view.listings=listings;
+    // Proposed into the draft only: nothing is tracked until it is reviewed and saved.
+    if(!changed())view.draft=draftFromStatus();
+    const cleaned=dropVanished(view.draft,listings);
+    const proposal=autoMatch(cleaned.draft,listings,view.draft.mappings);
+    view.draft=proposal.draft;view.matched=proposal.matched;view.vanished=cleaned.vanished;
   }finally{view.progress='';redraw()}
 }
 function assign(listingId,productId,pool,units){
@@ -105,14 +110,19 @@ export function listingsView(){
   if(view.progress)return [title(),card(h('progress',{}),h('p',{role:'status'},view.progress))];
   if(!view.listings)return [title(),card(h('p',{},'Fetch your active and sold-out listings. This only reads.'),button('Load from Etsy',load,{kind:'primary',glyph:'refresh'}))];
   if(!changed())view.draft=draftFromStatus();
-  const shown=()=>view.listings.filter(l=>l.title.toLowerCase().includes(view.query.toLowerCase()));
+  const open=l=>products(l).some(p=>!mappingOf(l.listingId,String(p.product_id)));
+  const waiting=view.listings.filter(open).length;
+  const shown=()=>view.listings.filter(l=>(!view.unmatched||open(l))&&l.title.toLowerCase().includes(view.query.toLowerCase()));
   const box=h('div',{className:'cards'},shown().map(listingCard));
   return [
     title(button('Reload',load,{glyph:'refresh'})),
     h('div',{className:'toolbar'},
       h('label',{className:'searchbox'},icon('search'),h('input',{type:'search',value:view.query,placeholder:'Search listings','aria-label':'Search listings',
         oninput:e=>{view.query=e.target.value;box.replaceChildren(...shown().map(listingCard))}})),
+      h('button',{type:'button','aria-pressed':String(view.unmatched),onclick:()=>{view.unmatched=!view.unmatched;redraw()}},icon('warning'),'Needs you '+waiting),
       button('Select shown',()=>{for(const l of shown())view.selected.add(l.listingId);redraw()},{glyph:'check'})),
+    (view.matched>0||view.vanished>0)&&changed()&&h('p',{className:'muted',role:'status'},
+      [view.matched&&'Exact matches filled in: '+view.matched+'.',view.vanished&&'Links to variations no longer on Etsy removed: '+view.vanished+'.','Review and save to keep this.'].filter(Boolean).join(' ')),
     box,
     (view.selected.size>0||changed())&&h('div',{className:'actionbar'},
       h('span',{},view.selected.size?view.selected.size+' selected':'Unsaved changes'),
