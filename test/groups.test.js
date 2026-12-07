@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {sqliteDriver,repository} from '../src/db.js';
 import {approveMapping,adjustGroup,editGroup,editGrouping,catalogMembers,applyReceipt,buildInventoryUpdate,verifyInventoryUpdate} from '../src/domain.js';
 import {syncService} from '../src/sync.js';
-const property=(color='Black')=>[{property_id:200,scale_id:null,value_ids:[color==='Black'?1:2],values:[color]}];
+const property=(color='Black')=>[{property_id:200,property_name:'Primary color',scale_id:null,value_ids:[color==='Black'?1:2],values:[color]}];
 function product(product_id,sku,color='Black',is_enabled=true,quantity=9){return {product_id,sku,property_values:property(color),offerings:[{quantity,is_enabled,price:{amount:1299,divisor:100},readiness_state_id:10}]}}
 const inventory=(...products)=>({products,quantity_on_property:[200],price_on_property:[200],sku_on_property:[200]});
 const catalog=[{listingId:1,title:'Design A',inventory:inventory(product(11,'SKU_A'),product(12,'DISABLED','Blue',false,0))},{listingId:2,title:'Design B',inventory:inventory(product(21,'SKU_B'))}];
@@ -13,6 +13,8 @@ test('flexible group preserves distinct SKUs, disabled offering and untouched qu
   const {driver,repo}=await fixture();const {data}=await repo.read();
   const a=buildInventoryUpdate(catalog[0].inventory,1,data),b=buildInventoryUpdate(catalog[1].inventory,2,data);
   assert.equal(a.products[0].sku,'SKU_A');assert.equal(b.products[0].sku,'SKU_B');
+  // Etsy refuses a write whose options come without their names.
+  assert.equal(a.products[0].property_values[0].property_name,'Primary color');
   assert.equal(a.products[0].offerings[0].quantity,7);assert.equal(b.products[0].offerings[0].quantity,7);
   assert.equal(a.products[1].offerings[0].is_enabled,false);assert.equal(a.products[1].offerings[0].quantity,0);
   assert.equal(a.products[1].sku,'DISABLED');await driver.close();

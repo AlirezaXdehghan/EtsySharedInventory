@@ -177,7 +177,7 @@ export function buildInventoryUpdate(inventory,listingId,data){
     const found=matchProduct(data,listingId,p),mapping=found?.[1];
     if(found)seen.add(found[0]);
     const quantity=mapping?Math.min(999,Math.floor(data.pools[mapping.pool].quantity/mapping.units)):null;
-    products.push({sku:p.sku??'',property_values:(p.property_values??[]).map(({property_id,scale_id,value_ids,values})=>({property_id,scale_id,value_ids,values})),offerings:p.offerings.filter(o=>!o.is_deleted).map(o=>{
+    products.push({sku:p.sku??'',property_values:(p.property_values??[]).map(({property_id,property_name,scale_id,value_ids,values})=>({property_id,property_name,scale_id,value_ids,values})),offerings:p.offerings.filter(o=>!o.is_deleted).map(o=>{
       if(!Number.isSafeInteger(o.quantity)||o.quantity<0||!Number.isFinite(o.price?.amount)||!Number.isFinite(o.price?.divisor)||o.price.divisor<=0)throw Error('Invalid Etsy offering');
       return {quantity:o.is_enabled&&quantity!==null?quantity:o.quantity,is_enabled:o.is_enabled,price:o.price.amount/o.price.divisor,...(o.readiness_state_id?{readiness_state_id:o.readiness_state_id}:{})};
     })});
