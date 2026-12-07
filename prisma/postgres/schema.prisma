@@ -30,6 +30,7 @@ model InventoryGroup {
   garment  String @default("")
   color    String @default("")
   size     String @default("")
+  lowAt    Int    @default(0)
   members  InventoryMember[]
 }
 
@@ -92,4 +93,15 @@ model SyncJob {
   status    String
   attempts  Int
   error     String?
+}
+
+model StockLog {
+  id       Int      @id @default(autoincrement())
+  at       DateTime @default(now())
+  pool     String
+  label    String
+  delta    Int
+  quantity Int
+  reason   String
+  ref      String   @default("")
 }

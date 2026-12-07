@@ -58,10 +58,12 @@ async function snapshot(db){
     orders:indexed(orders,'receiptId',o=>({eventId:o.eventId,demand:Object.fromEntries(o.demands.map(d=>[d.poolKey,d.quantity]))})),
     events:indexed(events,'eventId',({eventId,...e})=>e),
     issues:indexed(issues,'key',({key,...i})=>i),
-    outbox:indexed(jobs,'listingId',({listingId,error,...j})=>({...j,...(error===null?{}:{error})}))
+    outbox:indexed(jobs,'listingId',({listingId,error,...j})=>({...j,...(error===null?{}:{error})})),
+    // Append-only: mutations add to it, history() reads it.
+    log:[]
   }};
 }
-const groupRow=(key,g)=>({key,quantity:g.quantity,label:g.label,brand:g.brand??'',garment:g.garment??'',color:g.color??'',size:g.size??''});
+const groupRow=(key,g)=>({key,quantity:g.quantity,label:g.label,brand:g.brand??'',garment:g.garment??'',color:g.color??'',size:g.size??'',lowAt:g.lowAt??0});
 const memberRow=(key,m)=>({key,listingId:m.listingId??key.split(':')[0],productId:m.productId??key.split(':')[1],pool:m.pool,units:m.units,signature:nullable(m.signature),sku:nullable(m.sku)});
 const jobRow=(listingId,j)=>({listingId,revision:j.revision,status:j.status,attempts:j.attempts,error:nullable(j.error)});
 async function upsertChanged(table,keyField,before,after,row){
@@ -116,6 +118,7 @@ async function persist(db,previous,next,version){
     await upsertChanged(table,keyField,before,after,row);
     await removeMissing(table,keyField,before,after);
   }
+  if(next.log.length)await db.stockLog.createMany({data:next.log});
 }
 export async function repository(driver){
   const db=driver.client;
@@ -123,6 +126,7 @@ export async function repository(driver){
   const transaction=fn=>db.$transaction(fn,{isolationLevel:'Serializable',maxWait:5000,timeout:25000});
   return {
     read:()=>transaction(snapshot),
+    history:(take=200)=>db.stockLog.findMany({orderBy:{id:'desc'},take}),
     async mutate(fn){
       // Domain logic runs against a consistent snapshot. A serializable transaction plus
       // the state version guards cross-instance edits and commits all affected rows together.

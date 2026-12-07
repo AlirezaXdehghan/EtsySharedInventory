@@ -15,7 +15,7 @@
   "functions": {
     "api/app.js": {
       "maxDuration": 60,
-      "includeFiles": "generated/**"
+      "includeFiles": "{generated,src/ui}/**"
     }
   }
 }

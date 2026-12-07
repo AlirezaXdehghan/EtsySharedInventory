@@ -1,10 +1,11 @@
 import { driverFromEnvironment,repository } from './db.js';
-import { approveMapping,applyReceipt,catalogMembers,adjustGroup } from './domain.js';
+import { approveMapping,applyReceipt,adjustGroup,receiveStock,setLowAt } from './domain.js';
+import { catalogFor } from './catalog.js';
+import { asset } from './assets.js';
 import { syncService } from './sync.js';
 import { etsyClient } from './etsy.js';
 import { authorized,verifyWebhook,oauthState,equal } from './security.js';
-import { dashboard } from './ui.js';
-const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"};
+const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; img-src 'self' https://i.etsystatic.com; base-uri 'none'; frame-ancestors 'none'"};
 const json=(data,status=200,extra={})=>new Response(JSON.stringify(data),{status,headers:{...headers,'Content-Type':'application/json',...extra}});
 const redirect=location=>new Response(null,{status:303,headers:{...headers,Location:location}});
 const digits=value=>/^\d+$/.test(String(value));
@@ -51,16 +52,23 @@ export async function createApp(env=process.env,options={}){
       }
       if(!authorized(request,env.APP_PRESHARED_KEY))return json({error:'Authentication required'},401,{'WWW-Authenticate':'Basic realm="Inventory", charset="UTF-8"'});
       if(method==='POST'&&request.headers.get('origin')&&request.headers.get('origin')!==origin)return json({error:'Origin mismatch'},403);
-      if(path==='/'&&method==='GET')return new Response(dashboard,{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
+      const file=method==='GET'&&asset(path);
+      if(file)return new Response(file.body,{headers:{...headers,'Content-Type':file.type}});
       if(path==='/api/oauth/start'&&method==='GET'){
         if(!env.ETSY_KEYSTRING)throw Error('Configure Etsy credentials');
         const value=oauthState();await repo.mutate(d=>{d.oauth={state:value.state,verifier:value.verifier,expires:Date.now()+600000}});
         return redirect('https://www.etsy.com/oauth/connect?'+new URLSearchParams({response_type:'code',redirect_uri:origin+'/api/oauth/callback',scope:'listings_r listings_w transactions_r shops_r',client_id:env.ETSY_KEYSTRING,state:value.state,code_challenge:value.challenge,code_challenge_method:'S256'}));
       }
       if(path==='/api/status'&&method==='GET'){
-        const {data}=await repo.read();return json({live,connected:!!data.token,approved:data.approved,pools:data.pools,mappings:data.mappings,issues:data.issues,outbox:data.outbox,revision:data.stockRevision,syncing:!!data.syncLock,orders:Object.keys(data.orders).length});
+        const {data}=await repo.read();return json({live,connected:!!data.token,approved:data.approved,pools:data.pools,mappings:data.mappings,issues:data.issues,outbox:data.outbox,revision:data.stockRevision,syncing:!!data.syncLock,orders:Object.keys(data.orders).length,
+          webhooks:[env.ETSY_WEBHOOK_SECRET,env.ETSY_PAID_WEBHOOK_SECRET,env.ETSY_CANCELED_WEBHOOK_SECRET].some(Boolean)});
       }
-      if(path==='/api/catalog'&&method==='GET')return json(await etsy.catalog());
+      if(path==='/api/history'&&method==='GET')return json(await repo.history());
+      if(path==='/api/catalog'&&method==='GET'){
+        const state=url.searchParams.get('state')??'active',offset=url.searchParams.get('offset')??'0';
+        if(!['active','sold_out'].includes(state)||!digits(offset))throw Error('Invalid catalog page');
+        return json(await etsy.catalogPage(state,Number(offset)));
+      }
       if(method==='POST'){
         if(!request.headers.get('content-type')?.startsWith('application/json'))return json({error:'JSON required'},415);
         const raw=await request.text();if(raw.length>1000000)return json({error:'Payload too large'},413);
@@ -68,9 +76,8 @@ export async function createApp(env=process.env,options={}){
         if(path==='/api/mapping'){
           if(input.confirm!==true)throw Error('Explicit approval required');
           if((await repo.read()).data.approved&&!Number.isSafeInteger(input.revision))throw Error('Refresh before editing existing groups');
-          // Validate every submitted product against the current read-only Etsy catalog.
-          const catalog=await etsy.catalog();
-          await repo.mutate(d=>approveMapping(d,input,catalogMembers(catalog)));
+          const catalog=await catalogFor(etsy,(await repo.read()).data,input.mappings);
+          await repo.mutate(d=>approveMapping(d,input,catalog));
           return json({approved:true,...(live?{sync:await sync.drain()}:{})});
         }
         if(path==='/api/stock'){
@@ -78,7 +85,13 @@ export async function createApp(env=process.env,options={}){
           await repo.mutate(d=>adjustGroup(d,input));
           return json({updated:true,...(live?{sync:await sync.drain()}:{})});
         }
-        if(path==='/api/preview')return json(await sync.preview());
+        if(path==='/api/preview')return json(await sync.preview({offset:Number.isSafeInteger(input.offset)?input.offset:0}));
+        if(path==='/api/receive'){
+          await repo.mutate(d=>receiveStock(d,input));
+          return json({updated:true,...(live?{sync:await sync.drain()}:{})});
+        }
+        if(path==='/api/threshold'){await repo.mutate(d=>setLowAt(d,input));return json({updated:true})}
+        if(path==='/api/dismiss'){await repo.mutate(d=>{delete d.issues[String(input.key)]});return json({updated:true})}
         if(path==='/api/sync'){if(input.confirm!==true)throw Error('Confirmation required');return json(await sync.drain({all:input.all===true}))}
       }
       return json({error:'Not found'},404);

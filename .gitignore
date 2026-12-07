@@ -8,3 +8,5 @@ generated/
 *.db
 *.db-journal
 .test-template.db
+public/icons/
+public/fonts/

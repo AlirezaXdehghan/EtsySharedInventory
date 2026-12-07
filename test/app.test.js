@@ -19,7 +19,7 @@ const event=JSON.stringify({event_type:'order.paid',shop_id:7,resource_url:'http
 const request=(path,body,auth=true,extra={})=>new Request('https://inventory.dehghan.it'+path,{method:body===undefined?'GET':'POST',headers:{...(auth?{Authorization:'Bearer '+key}:{}),'Content-Type':'application/json',...extra},...(body===undefined?{}:{body:typeof body==='string'?body:JSON.stringify(body)})});
 async function fixture(){
   const driver=sqliteDriver();const repo=await repository(driver);
-  const app=await createApp(env,{repo,etsy:{catalog:async()=>[{listingId:1,inventory},{listingId:3,inventory:{products:[{product_id:4}]}}],receipt:async()=>receipt,inventory:async()=>inventory,update:async()=>{throw Error('unexpected write')}}});
+  const app=await createApp(env,{repo,etsy:{receipt:async()=>receipt,inventory:async listing=>String(listing)==='3'?{products:[{product_id:4}]}:inventory,update:async()=>{throw Error('unexpected write')}}});
   return {app,repo,driver};
 }
 test('protected routes and dry run',async()=>{
@@ -54,4 +54,15 @@ test('inventory plan preserves price, SKU, readiness and fails unmapped',async()
 });
 test('stale webhook rejected',()=>{
   assert.equal(verifyWebhook(new Headers(signed(event)),Buffer.from(event),env.ETSY_WEBHOOK_SECRET,Date.now()+600000),false)
+});
+test('interface is served behind the key and deliveries add to a pile',async()=>{
+  const {app,repo,driver}=await fixture();
+  for(const path of ['/','/app.js','/app.css','/grouping.js'])assert.equal((await app(request(path))).status,200);
+  assert.equal((await app(request('/app.js',undefined,false))).status,401);
+  await repo.mutate(d=>approveMapping(d,input));
+  assert.equal((await app(request('/api/receive',{changes:[{pool:'black',add:5}]}))).status,200);
+  assert.equal((await app(request('/api/receive',{changes:[{pool:'black',add:-99}]}))).status,400);
+  assert.equal((await repo.read()).data.pools.black.quantity,15);
+  assert.deepEqual((await repo.history()).map(e=>e.delta),[5,10]);
+  await driver.close();
 });

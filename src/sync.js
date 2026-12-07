@@ -1,16 +1,21 @@
-import {buildInventoryUpdate,rememberAliases,queueListings,listingMembers,verifyInventoryUpdate} from './domain.js';
+import {buildInventoryUpdate,rememberAliases,queueListings,listingMembers,verifyInventoryUpdate,quantityChanges} from './domain.js';
 const LEASE_MS=125000;
 const MAX_RUN_MS=45000;
 export function syncService(repo,etsy,live){
-  async function preview(){
+  async function preview({offset=0}={}){
     const {data}=await repo.read();
     if(!data.approved)throw Error('Approve mappings first');
     const plan=[];
-    for(const listing of [...new Set(Object.keys(data.mappings).map(k=>k.split(':')[0]))]){
-      try{plan.push({listing,body:buildInventoryUpdate(await etsy.inventory(listing),listing,data)})}
+    const listings=[...new Set(Object.keys(data.mappings).map(k=>k.split(':')[0]))];
+    // 20 reads per request stays well inside the function's 60 s at Etsy's paced rate.
+    for(const listing of listings.slice(offset,offset+20)){
+      try{
+        const inventory=await etsy.inventory(listing);
+        plan.push({listing,changes:quantityChanges(inventory,buildInventoryUpdate(inventory,listing,data))});
+      }
       catch(error){plan.push({listing,error:error.message})}
     }
-    return {mode:'preview',revision:data.stockRevision,plan};
+    return {revision:data.stockRevision,plan,next:offset+20<listings.length?offset+20:null};
   }
   async function drain({all=false}={}){
     if(!live)throw Error('Live writes disabled');

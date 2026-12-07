@@ -13,13 +13,36 @@ export function queueListings(data,listings){
   data.outbox??={};
   for(const listing of new Set(listings))data.outbox[listing]={revision:data.stockRevision,status:'pending',attempts:0};
 }
+const count=value=>Number.isSafeInteger(value)&&value>=0&&value<=99999;
+export function logStock(data,pool,delta,reason,ref=''){
+  if(!delta)return;
+  const g=data.pools[pool];
+  (data.log??=[]).push({pool,label:g.label||pool,delta,quantity:g.quantity,reason,ref});
+}
+const listingsOf=(data,pools)=>Object.entries(data.mappings).filter(([,m])=>pools.has(m.pool)).map(([k])=>k.split(':')[0]);
+export function receiveStock(data,input){
+  if(!Array.isArray(input.changes)||!input.changes.length)throw Error('Nothing to receive');
+  for(const {pool,add} of input.changes){
+    if(!Object.hasOwn(data.pools,pool))throw Error('Unknown group');
+    const next=data.pools[pool].quantity+add;
+    if(!Number.isSafeInteger(add)||!count(next))throw Error('Invalid count');
+    data.pools[pool].quantity=next;
+    logStock(data,pool,add,'received');
+  }
+  queueListings(data,listingsOf(data,new Set(input.changes.map(c=>c.pool))));
+}
+export function setLowAt(data,input){
+  if(!Object.hasOwn(data.pools,input.pool))throw Error('Unknown group');
+  if(!count(input.lowAt))throw Error('Invalid count');
+  data.pools[input.pool].lowAt=input.lowAt;
+}
 export function approveMapping(data,input,catalog=null){
   if(!Array.isArray(input.pools)||!Array.isArray(input.mappings)||!input.pools.length||!input.mappings.length)throw Error('Groups and members required');
   if(input.revision!==undefined&&input.revision!==(data.stockRevision??0))throw Error('Inventory changed; refresh and review before saving');
   const pools={},mappings={};
   for(const p of input.pools){
     if(!validKey(p.key)||Object.hasOwn(pools,p.key)||!Number.isSafeInteger(p.quantity)||p.quantity<0||p.quantity>99999)throw Error('Invalid group');
-    pools[p.key]={quantity:p.quantity,label:String(p.label??p.key).slice(0,100),brand:String(p.brand??'').slice(0,80),garment:String(p.garment??'').slice(0,80),color:String(p.color??'').slice(0,80),size:String(p.size??'').slice(0,80)};
+    pools[p.key]={quantity:p.quantity,label:String(p.label??p.key).slice(0,100),brand:String(p.brand??'').slice(0,80),garment:String(p.garment??'').slice(0,80),color:String(p.color??'').slice(0,80),size:String(p.size??'').slice(0,80),lowAt:count(p.lowAt)?p.lowAt:data.pools[p.key]?.lowAt??0};
   }
   const seen=new Set();
   for(const m of input.mappings){
@@ -38,15 +61,19 @@ export function approveMapping(data,input,catalog=null){
   const newListings=Object.keys(mappings).map(k=>k.split(':')[0]);
   // Removing a last member leaves its Etsy quantity unmanaged; the administrator has to acknowledge that.
   if(Object.entries(data.mappings).some(([key,old])=>!Object.entries(mappings).some(([nextKey,m])=>nextKey===key||(old.signature!==undefined&&old.listingId===m.listingId&&old.signature===m.signature)))&&input.confirmRemoval!==true)throw Error('Confirm removal of managed listings');
+  const previousPools=data.pools;
   data.pools=pools;data.mappings=mappings;data.approved=true;
+  for(const [key,g] of Object.entries(pools))logStock(data,key,g.quantity-(previousPools[key]?.quantity??0),'count');
   queueListings(data,newListings);
 }
 export function adjustGroup(data,input){
   if(!Number.isSafeInteger(input.quantity)||input.quantity<0||input.quantity>99999)throw Error('Invalid count');
   if(input.revision!==undefined&&input.revision!==(data.stockRevision??0))throw Error('Inventory changed; refresh and review before saving');
   if(!Object.hasOwn(data.pools,input.pool))throw Error('Unknown group');
+  const delta=input.quantity-data.pools[input.pool].quantity;
   data.pools[input.pool].quantity=input.quantity;
-  queueListings(data,Object.entries(data.mappings).filter(([,m])=>m.pool===input.pool).map(([k])=>k.split(':')[0]));
+  logStock(data,input.pool,delta,'count');
+  queueListings(data,listingsOf(data,new Set([input.pool])));
 }
 export function applyReceipt(data,receipt,eventId){
   if(!safeId(receipt.receipt_id)||!Array.isArray(receipt.transactions)||!receipt.transactions.length||receipt.is_paid!==true)throw Error('Invalid paid receipt');
@@ -67,9 +94,9 @@ export function applyReceipt(data,receipt,eventId){
   for(const [pool,qty] of Object.entries(demand)){
     if(data.pools[pool].quantity<qty){data.issues[receiptId]={reason:'Insufficient stock',eventId};return {review:true}}
   }
-  for(const [pool,qty] of Object.entries(demand))data.pools[pool].quantity-=qty;
+  for(const [pool,qty] of Object.entries(demand)){data.pools[pool].quantity-=qty;logStock(data,pool,-qty,'order',receiptId)}
   data.orders[receiptId]={demand,eventId};delete data.issues[receiptId];
-  queueListings(data,Object.entries(data.mappings).filter(([,m])=>Object.hasOwn(demand,m.pool)).map(([k])=>k.split(':')[0]));
+  queueListings(data,listingsOf(data,new Set(Object.keys(demand))));
   return {allocated:true,demand};
 }
 export function matchProduct(data,listingId,p){
@@ -127,4 +154,13 @@ export function verifyInventoryUpdate(expected,actual){
     })).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))
   })).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
   if(JSON.stringify(canonical(expected.products))!==JSON.stringify(canonical(actual.products)))throw Error('Etsy returned different inventory; review and retry');
+}
+
+export function quantityChanges(inventory,body){
+  const before=inventory.products.filter(p=>!p.is_deleted);
+  return body.products.flatMap((p,i)=>{
+    const from=before[i].offerings.filter(o=>!o.is_deleted);
+    const variant=p.property_values.flatMap(v=>v.values??[]).join(' / ');
+    return p.offerings.flatMap((o,j)=>o.quantity===from[j].quantity?[]:[{variant,from:from[j].quantity,to:o.quantity}]);
+  });
 }

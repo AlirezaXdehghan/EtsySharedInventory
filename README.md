@@ -57,10 +57,15 @@ Run `npm run check`. Tests cover authentication, cross-origin mutation rejection
 - https://www.prisma.io/docs/orm/v6/overview/databases/cloudflare-d1
 - https://www.prisma.io/docs/orm/v6/prisma-client/deployment/serverless/deploy-to-vercel
 
-## Flexible inventory groups and mobile workflow
+## Using it
 
-- Create named groups with optional brand, garment, color and size metadata. The group key is an internal stable identifier. Assign exact Etsy variants individually or in bulk using the search and paginated catalog. A group is not an Etsy SKU and does not modify individual SKUs. Different Etsy designs may consume the same group.
-- The group cards use numeric keyboards and touch-sized controls suitable for smaller screens. Group stock counts and mapping edits carry an optimistic revision; an outdated screen must refresh before saving. No real-device Safari test has yet been completed.
+- **Stock:** one card per garment, colors down and sizes across. Tap a count to change it, set its low-stock warning and see its history. "Receive delivery" adds a whole shipment at once.
+- **Listings:** load from Etsy, select the listings printed on the same blank, and the color × size groups are built from their variations. Single variations can be reassigned.
+- **Activity:** orders that need you, the sync queue with a preview of what would change, and stock history.
+- A group is not an Etsy SKU and does not modify SKUs. Edits carry a revision; an outdated screen must refresh before saving.
+
+## Synchronization details
+
 - Save a count or an approved mapping to persist the change and queue all affected listings in one compare-and-swap operation. If live writes are enabled, the request starts synchronization immediately. Pending or failed listings remain visible; retry pending work without replaying successful jobs. Reconcile all is an explicit full refresh. No background cron.
 - The sync lease prevents a second server instance from writing concurrently during normal function execution. Jobs carry a revision, and a newer stock change supersedes an older job. Provider timeouts or server termination leave pending work. Etsy updates across listings cannot be atomic; a short inconsistency window and manual retry remain possible. A provider request that times out may still have been processed.
 - Preserve each member's exact SKU, variation signature and historical Etsy product IDs. Product-ID changes with unchanged variation identity and SKU are recognized. SKU/property changes require a fresh review; disabled offerings and unmapped products retain their actual values. An Etsy quantity-dependency conflict or missing member blocks the affected listing, not all other jobs.

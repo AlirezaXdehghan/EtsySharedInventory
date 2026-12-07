@@ -1,0 +1,11 @@
+ALTER TABLE "InventoryGroup" ADD COLUMN "lowAt" INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE "StockLog" (
+    "id" SERIAL NOT NULL PRIMARY KEY,
+    "at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "pool" TEXT NOT NULL,
+    "label" TEXT NOT NULL,
+    "delta" INTEGER NOT NULL,
+    "quantity" INTEGER NOT NULL,
+    "reason" TEXT NOT NULL,
+    "ref" TEXT NOT NULL DEFAULT ''
+);
