@@ -1,4 +1,4 @@
-import {app,h,icon,api,button,openSheet,closeSheet,render,refresh,synced} from './core.js';
+import {app,h,icon,api,button,openSheet,closeSheet,render,refresh,synced,toast} from './core.js';
 import {groupListings,untrack,autoMatch,dropVanished,variantOf} from './grouping.js';
 
 const view={listings:null,draft:null,selected:new Set(),open:new Set(),query:'',progress:'',unmatched:false,matched:0,vanished:0};
@@ -35,8 +35,15 @@ async function load(){
   }finally{view.progress='';redraw()}
 }
 function assign(listingId,productId,pool,units){
+  // The first pile chosen on a listing says what it is printed on; its other colors and sizes follow.
+  const first=!view.draft.mappings.some(m=>m.listingId===listingId);
   view.draft.mappings=view.draft.mappings.filter(m=>!(m.listingId===listingId&&m.productId===productId));
   if(pool)view.draft.mappings.push({listingId,productId,pool,units});
+  if(pool&&first){
+    const proposal=autoMatch(view.draft,view.listings.filter(l=>l.listingId===listingId));
+    view.draft=proposal.draft;
+    if(proposal.matched)toast('Filled in '+proposal.matched+' more from the same garment.');
+  }
   redraw();
 }
 function variantRow(listing,product){
