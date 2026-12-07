@@ -51,7 +51,11 @@ export function etsyClient(env,repo,fetcher=fetch){
   const request=async(path,method='GET',body)=>{
     configured();const token=await getToken();
     const response=await paced(base+path,{method,headers:{'x-api-key':env.ETSY_KEYSTRING+':'+env.ETSY_SHARED_SECRET,Authorization:'Bearer '+token.access_token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),redirect:'error'});
-    if(!response.ok)throw Error('Etsy API status '+response.status);
+    if(!response.ok){
+      // Etsy names the rejected field in `error`; a bare status cannot be acted on. Nothing else of the body is kept.
+      const reason=(await response.json().catch(()=>null))?.error;
+      throw Error('Etsy API status '+response.status+(typeof reason==='string'?': '+reason.slice(0,200):''));
+    }
     return response.json();
   };
   const shop='/shops/'+env.ETSY_SHOP_ID;

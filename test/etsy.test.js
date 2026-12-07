@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {pacedFetch} from '../src/etsy.js';
+import {pacedFetch,etsyClient,tokenCipher} from '../src/etsy.js';
 import {groupListings} from '../src/ui/grouping.js';
 const reply=(status,headers={})=>({status,headers:new Headers(headers)});
 test('429 waits as told then retries; a daily-quota wait gives up',async()=>{
@@ -18,4 +18,11 @@ test('listings printed on the same blank share one pile per color and size',()=>
   assert.equal(draft.pools.length,2);assert.equal(draft.mappings.length,3);
   assert.equal(draft.mappings[0].pool,draft.mappings[2].pool);
   assert.equal(groupListings(draft,listings,{brand:'',garment:'Hoodie'},key).mappings.length,3);
+});
+test('a refused request carries the reason Etsy gave',async()=>{
+  const secret='s'.repeat(32);
+  const env={ETSY_KEYSTRING:'k',ETSY_SHARED_SECRET:'s',ETSY_SHOP_ID:'7',ETSY_TOKEN_ENCRYPTION_KEY:secret};
+  const token=tokenCipher(secret).seal({access_token:'a',expiresAt:Date.now()+3600000});
+  const client=etsyClient(env,{read:async()=>({data:{token}})},async()=>new Response('{"error":"quantity is invalid"}',{status:400}));
+  await assert.rejects(client.inventory('1'),/status 400: quantity is invalid/);
 });
