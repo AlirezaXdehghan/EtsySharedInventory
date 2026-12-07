@@ -1,6 +1,7 @@
 import {buildInventoryUpdate,rememberAliases,queueListings,listingMembers,verifyInventoryUpdate,quantityChanges} from './domain.js';
 const LEASE_MS=125000;
-const MAX_RUN_MS=45000;
+// No new listing starts after this: the 60 s function must still fit its read, write and re-read (10 s timeout each).
+const MAX_RUN_MS=25000;
 export function syncService(repo,etsy,live){
   async function preview({offset=0}={}){
     const {data}=await repo.read();
@@ -32,7 +33,9 @@ export function syncService(repo,etsy,live){
       while(Date.now()-start<MAX_RUN_MS){
         const {data}=await repo.read();
         if(data.syncLock?.lock!==lock)throw Error('Sync ownership lost');
-        const next=Object.entries(data.outbox).find(([listing,job])=>!attempted.has(listing+':'+job.revision));
+        // Untried work goes first, so listings that keep failing cannot starve the rest.
+        const next=Object.entries(data.outbox).sort(([,a],[,b])=>(a.status==='failed')-(b.status==='failed'))
+          .find(([listing,job])=>!attempted.has(listing+':'+job.revision));
         if(!next)break;
         const [listing,job]=next;
         attempted.add(listing+':'+job.revision);

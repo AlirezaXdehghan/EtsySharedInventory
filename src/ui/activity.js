@@ -1,4 +1,4 @@
-import {app,h,icon,api,button,openSheet,refresh} from './core.js';
+import {app,h,icon,api,button,openSheet,refresh,sendWaiting} from './core.js';
 import {entry} from './stock.js';
 
 const listingLink=id=>h('a',{href:'https://www.etsy.com/listing/'+id,target:'_blank',rel:'noreferrer'},'Listing '+id);
@@ -16,9 +16,10 @@ async function preview(){
       r.error?h('small',{className:'down'},r.error):r.changes.map(c=>h('small',{},(c.variant||'Single variant')+': '+c.from+' → '+c.to)))))));
 }
 async function sync(all){
-  const result=await api('sync',{confirm:true,all});
+  if(all)await api('sync',{confirm:true,all});
+  const done=await sendWaiting();
   await refresh();
-  return result.pending?'Some updates are still waiting. Run it again.':'Etsy is up to date.';
+  return done?'Etsy is up to date.':'Some updates are still waiting, see the errors here.';
 }
 export function activityView(){
   const {issues,outbox,live,approved}=app.status;

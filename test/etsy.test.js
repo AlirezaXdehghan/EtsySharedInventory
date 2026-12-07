@@ -49,3 +49,13 @@ test('a link to a replaced variation is dropped and matched again',()=>{
   assert.equal(cleaned.vanished,1);
   assert.deepEqual(autoMatch(cleaned.draft,[listing],draft.mappings).draft.mappings.map(m=>m.productId),['9','2']);
 });
+test('many calls read the stored login once',async()=>{
+  const secret='s'.repeat(32);
+  const env={ETSY_KEYSTRING:'k',ETSY_SHARED_SECRET:'s',ETSY_SHOP_ID:'7',ETSY_TOKEN_ENCRYPTION_KEY:secret};
+  const token=tokenCipher(secret).seal({access_token:'a',expiresAt:Date.now()+3600000});
+  let reads=0;
+  const client=etsyClient(env,{read:async()=>{reads++;return {data:{token}}}},async()=>new Response('{}'));
+  await Promise.all([client.inventory('1'),client.inventory('2')]);
+  await client.inventory('3');
+  assert.equal(reads,1);
+});

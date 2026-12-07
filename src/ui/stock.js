@@ -45,8 +45,8 @@ function matrix(title,groups){
 }
 const titleOf=g=>[g.brand,g.garment].filter(Boolean).join(' ')||(g.color||g.size?'Other':g.label);
 async function change(body){
-  const response=await api('group',{revision:app.status.revision,...body});
-  closeSheet();await refresh();return synced(response);
+  await api('group',{revision:app.status.revision,...body});
+  closeSheet();await refresh();return synced();
 }
 function cardSheet(title){
   const members=Object.entries(app.status.pools).filter(([,g])=>titleOf(g)===title);
@@ -103,8 +103,8 @@ function editor(key,g){
   };
   const fields=[field('garment','Garment or item'),field('brand','Brand'),field('color','Color'),field('size','Size')];
   const send=async body=>{
-    const response=await api('group',{pool:key,revision:app.status.revision,...body});
-    closeSheet();await refresh();return synced(response);
+    await api('group',{pool:key,revision:app.status.revision,...body});
+    closeSheet();await refresh();return synced();
   };
   const into=h('select',{'aria-label':'Merge into'},h('option',{value:''},'Choose a pile'),
     Object.entries(app.status.pools).filter(([other])=>other!==key)
@@ -137,10 +137,9 @@ async function details(key){
     h('label',{className:'field'},'Warn me at or below',lowAt),
     h('footer',{},button('Save',async()=>{
       if(count.value===''||lowAt.value==='')throw Error('Enter a number');
-      let response={};
       if(Number(lowAt.value)!==g.lowAt)await api('threshold',{pool:key,lowAt:Number(lowAt.value)});
-      if(Number(count.value)!==g.quantity)response=await api('stock',{pool:key,quantity:Number(count.value),revision});
-      closeSheet();await refresh();return synced(response);
+      if(Number(count.value)!==g.quantity)await api('stock',{pool:key,quantity:Number(count.value),revision});
+      closeSheet();await refresh();return synced();
     },{kind:'primary'})),
     h('h3',{},linked(key)+' Etsy variations share this pile'),
     variations(key),
@@ -175,8 +174,8 @@ export function stockView(){
     const sale=view.mode==='sale';
     if(!view.entered.size)throw Error(sale?'Type how many you sold':'Type how many arrived');
     const changes=[...view.entered].map(([pool,typed])=>({pool,add:sale?-typed:typed}));
-    const response=await api('receive',{changes,reason:view.mode,note:view.note});
-    await stop();toast(synced(response));
+    await api('receive',{changes,reason:view.mode,note:view.note});
+    await stop();toast(await synced());
   };
   const actions=h('div',{className:'row'},view.mode
     ?[button('Cancel',stop),button(view.mode==='sale'?'Take from stock':'Add to stock',save,{kind:'primary',glyph:'check'})]

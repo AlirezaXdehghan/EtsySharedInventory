@@ -18,10 +18,12 @@ export async function catalogFor(etsy,data,mappings){
     if(failed||!known.has(listing+':'+m.productId))stale.add(listing);
   }
   for(const [key,member] of known)if(stale.has(member.listingId))known.delete(key);
+  const wanted=[...stale];
+  if(!wanted.every(listingId=>/^\d+$/.test(listingId)))throw Error('Invalid mapping');
   const fresh=[];
-  for(const listingId of stale){
-    if(!/^\d+$/.test(listingId))throw Error('Invalid mapping');
-    fresh.push({listingId,inventory:await etsy.inventory(listingId)});
+  // Five in flight at once; the client still spaces their starts to Etsy's allowance.
+  for(let i=0;i<wanted.length;i+=5){
+    fresh.push(...await Promise.all(wanted.slice(i,i+5).map(async listingId=>({listingId,inventory:await etsy.inventory(listingId)}))));
   }
   return new Map([...known,...catalogMembers(fresh)]);
 }

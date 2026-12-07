@@ -40,13 +40,22 @@ export function etsyClient(env,repo,fetcher=fetch){
     const value={...token,expiresAt:Date.now()+token.expires_in*1000};
     const encrypted=tokenCipher(env.ETSY_TOKEN_ENCRYPTION_KEY).seal(value);
     await repo.mutate(data=>{data.token=encrypted});
+    cached=value;
     return value;
   };
+  // One database read per instance, not per Etsy call; concurrent callers share one refresh.
+  let cached,loading;
+  const fresh=token=>token?.expiresAt>Date.now()+60000;
   const getToken=async()=>{
+    if(fresh(cached))return cached;
+    loading??=loadToken().finally(()=>{loading=undefined});
+    return loading;
+  };
+  const loadToken=async()=>{
     const {data}=await repo.read();
     if(!data.token) throw Error('Connect Etsy first');
     const token=tokenCipher(env.ETSY_TOKEN_ENCRYPTION_KEY).open(data.token);
-    return token.expiresAt>Date.now()+60000?token:exchange({grant_type:'refresh_token',refresh_token:token.refresh_token});
+    return fresh(token)?(cached=token):exchange({grant_type:'refresh_token',refresh_token:token.refresh_token});
   };
   const request=async(path,method='GET',body)=>{
     configured();const token=await getToken();

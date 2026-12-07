@@ -78,21 +78,21 @@ export async function createApp(env=process.env,options={}){
           if((await repo.read()).data.approved&&!Number.isSafeInteger(input.revision))throw Error('Refresh before editing existing groups');
           const catalog=await catalogFor(etsy,(await repo.read()).data,input.mappings);
           await repo.mutate(d=>approveMapping(d,input,catalog));
-          return json({approved:true,...(live?{sync:await sync.drain()}:{})});
+          return json({approved:true});
         }
         if(path==='/api/stock'){
           if(!Number.isSafeInteger(input.revision))throw Error('Refresh before editing stock');
           await repo.mutate(d=>adjustGroup(d,input));
-          return json({updated:true,...(live?{sync:await sync.drain()}:{})});
+          return json({updated:true});
         }
         if(path==='/api/preview')return json(await sync.preview({offset:Number.isSafeInteger(input.offset)?input.offset:0}));
         if(path==='/api/receive'){
           await repo.mutate(d=>receiveStock(d,input));
-          return json({updated:true,...(live?{sync:await sync.drain()}:{})});
+          return json({updated:true});
         }
         if(path==='/api/group'){
           await repo.mutate(d=>editGrouping(d,input));
-          return json({updated:true,...(live?{sync:await sync.drain()}:{})});
+          return json({updated:true});
         }
         if(path==='/api/threshold'){await repo.mutate(d=>setLowAt(d,input));return json({updated:true})}
         if(path==='/api/dismiss'){await repo.mutate(d=>{delete d.issues[String(input.key)]});return json({updated:true})}

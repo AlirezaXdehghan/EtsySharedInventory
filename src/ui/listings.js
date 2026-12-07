@@ -105,9 +105,9 @@ function reviewSheet(){
       // Existing piles take their current count, so saving links never rewinds an order.
       const idle=key=>app.status.pools[key]&&!Object.values(app.status.mappings).some(m=>m.pool===key);
       const pools=view.draft.pools.filter(g=>used.has(g.key)||idle(g.key)).map(g=>app.status.pools[g.key]?{key:g.key,...app.status.pools[g.key]}:g);
-      const response=await api('mapping',{pools,mappings:view.draft.mappings,revision:app.status.revision,confirm:true,confirmRemoval:acknowledge.checked});
+      await api('mapping',{pools,mappings:view.draft.mappings,revision:app.status.revision,confirm:true,confirmRemoval:acknowledge.checked});
       closeSheet();view.draft=null;await refresh();
-      return synced(response);
+      return synced();
     },{kind:'primary',glyph:'check'})));
 }
 export function listingsView(){

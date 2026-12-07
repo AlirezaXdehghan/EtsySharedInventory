@@ -63,4 +63,20 @@ export function render(){
   main.removeAttribute('aria-busy');
   main.replaceChildren(...[app.views[name]()].flat().filter(Boolean));
 }
-export const synced=response=>response.sync?.pending?'Saved. Some Etsy updates are still waiting.':'Saved.';
+// Sends the queue in as many requests as it takes: each stops inside the function's time limit.
+// Closing the page loses nothing, the rest stays queued.
+export async function sendWaiting(){
+  for(;;){
+    const result=await api('sync',{confirm:true});
+    if(result.busy||!result.pending)return !result.pending;
+    if(!result.results.some(r=>r.status==='synced'))return false;
+    toast('Updating Etsy: '+result.remaining+' listings left…');
+  }
+}
+export async function synced(){
+  if(!app.status.live)return 'Saved.';
+  let done=false;
+  try{done=await sendWaiting()}catch{/* the queue is intact and Activity shows it */}
+  await refresh();
+  return done?'Saved and sent to Etsy.':'Saved. Some Etsy updates are still waiting, see Activity.';
+}
