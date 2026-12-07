@@ -9,7 +9,7 @@ const json=(data,status=200,extra={})=>new Response(JSON.stringify(data),{status
 const redirect=location=>new Response(null,{status:303,headers:{...headers,Location:location}});
 const digits=value=>/^\d+$/.test(String(value));
 export async function createApp(env=process.env,options={}){
-  if(!env.APP_PRESHARED_KEY||env.APP_PRESHARED_KEY.length<32)throw Error('Configure a 32-character minimum admin key');
+  if(!env.APP_PRESHARED_KEY||env.APP_PRESHARED_KEY.length<8)throw Error('Configure a 8-character minimum admin key');
   const repo=options.repo??await repository(driverFromEnvironment(env));
   const etsy=options.etsy??etsyClient(env,repo);
   const origin=env.APP_ORIGIN??'https://inventory.dehghan.it';

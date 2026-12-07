@@ -4,7 +4,7 @@ export function equal(a,b){
   return timingSafeEqual(createHash('sha256').update(a).digest(),createHash('sha256').update(b).digest());
 }
 export function authorized(request,key){
-  if(!key||key.length<32)return false;
+  if(!key||key.length<8)return false;
   const auth=request.headers.get('Authorization')??'';
   if(auth.startsWith('Bearer '))return equal(auth.slice(7),key);
   if(auth.startsWith('Basic ')){
