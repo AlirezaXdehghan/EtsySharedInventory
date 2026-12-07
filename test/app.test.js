@@ -66,3 +66,14 @@ test('interface is served behind the key and deliveries add to a pile',async()=>
   assert.deepEqual((await repo.history()).map(e=>e.delta),[5,10]);
   await driver.close();
 });
+test('a sale outside Etsy takes stock once and never below zero',async()=>{
+  const {app,repo,driver}=await fixture();await repo.mutate(d=>approveMapping(d,input));
+  const sell=add=>app(request('/api/receive',{reason:'sale',note:'market',changes:[{pool:'black',add}]}));
+  assert.equal((await sell(-3)).status,200);
+  assert.equal((await sell(-8)).status,400);
+  assert.equal((await sell(2)).status,400);
+  assert.equal((await repo.read()).data.pools.black.quantity,7);
+  const [last]=await repo.history();
+  assert.deepEqual([last.delta,last.reason,last.ref],[-3,'sale','market']);
+  await driver.close();
+});

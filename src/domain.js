@@ -22,12 +22,16 @@ export function logStock(data,pool,delta,reason,ref=''){
 const listingsOf=(data,pools)=>Object.entries(data.mappings).filter(([,m])=>pools.has(m.pool)).map(([k])=>k.split(':')[0]);
 export function receiveStock(data,input){
   if(!Array.isArray(input.changes)||!input.changes.length)throw Error('Nothing to receive');
+  // A sale made outside Etsy is a delivery in reverse: it can only take stock away.
+  const sale=input.reason==='sale';
+  const note=String(input.note??'').trim().slice(0,80);
   for(const {pool,add} of input.changes){
     if(!Object.hasOwn(data.pools,pool))throw Error('Unknown group');
     const next=data.pools[pool].quantity+add;
-    if(!Number.isSafeInteger(add)||!count(next))throw Error('Invalid count');
+    if(sale&&next<0)throw Error('Not enough in stock: '+(data.pools[pool].label||pool));
+    if(!Number.isSafeInteger(add)||(sale&&add>=0)||!count(next))throw Error('Invalid count');
     data.pools[pool].quantity=next;
-    logStock(data,pool,add,'received');
+    logStock(data,pool,add,sale?'sale':'received',note);
   }
   queueListings(data,listingsOf(data,new Set(input.changes.map(c=>c.pool))));
 }

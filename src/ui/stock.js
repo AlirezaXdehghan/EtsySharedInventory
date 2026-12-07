@@ -1,7 +1,8 @@
 import {app,h,icon,api,button,openSheet,closeSheet,refresh,synced,toast} from './core.js';
 import {sizeRank} from './grouping.js';
 
-const view={query:'',filter:'all',receiving:false,received:new Map()};
+// mode is null, 'received' (a delivery) or 'sale' (sold outside Etsy); entered holds what was typed.
+const view={query:'',filter:'all',mode:null,entered:new Map(),note:''};
 const level=g=>g.quantity===0?'out':g.quantity<=g.lowAt?'low':'ok';
 const levelName={out:'out of stock',low:'low',ok:'in stock'};
 const linked=key=>Object.values(app.status.mappings).filter(m=>m.pool===key).length;
@@ -17,11 +18,12 @@ function matching(){
 }
 function cell(g){
   const name=[g.color,g.size].filter(Boolean).join(' ')||g.label;
-  if(view.receiving){
+  if(view.mode){
+    const sale=view.mode==='sale';
     return h('label',{className:'cell '+level(g)},
-      h('small',{},g.quantity+' +'),
-      h('input',{type:'number',inputMode:'numeric',step:1,value:view.received.get(g.key)??'',placeholder:'0','aria-label':'Received '+name,
-        oninput:e=>{const add=Number(e.target.value);if(add)view.received.set(g.key,add);else view.received.delete(g.key)}}));
+      h('small',{},g.quantity+(sale?' −':' +')),
+      h('input',{type:'number',inputMode:'numeric',step:1,min:sale?0:undefined,value:view.entered.get(g.key)??'',placeholder:'0','aria-label':(sale?'Sold ':'Received ')+name,
+        oninput:e=>{const typed=Number(e.target.value);if(typed)view.entered.set(g.key,typed);else view.entered.delete(g.key)}}));
   }
   return h('button',{type:'button',className:'cell '+level(g),title:g.label,'aria-label':name+': '+g.quantity+', '+levelName[level(g)],onclick:()=>details(g.key)},
     level(g)!=='ok'&&icon(level(g)==='out'?'error':'warning'),h('b',{},g.quantity));
@@ -50,7 +52,7 @@ function results(){
   return [...cards].sort(([a],[b])=>a.localeCompare(b)).map(([title,list])=>matrix(title,list));
 }
 export function entry(e){
-  const why={order:'Order '+e.ref,received:'Received',count:'Counted',merged:'Merged'}[e.reason]??e.reason;
+  const why=({order:'Order '+e.ref,received:'Received',sale:'Sold outside Etsy',count:'Counted',merged:'Merged'}[e.reason]??e.reason)+(e.ref&&e.reason!=='order'?' · '+e.ref:'');
   return h('li',{},h('b',{className:e.delta<0?'down':'up'},(e.delta>0?'+':'')+e.delta),
     h('span',{},e.label,h('small',{},why+' · '+new Date(e.at).toLocaleString())),h('small',{},'now '+e.quantity));
 }
@@ -127,16 +129,23 @@ export function stockView(){
     for(const other of e.currentTarget.parentNode.children)other.setAttribute('aria-pressed',String(other===e.currentTarget));
     draw();
   }},glyph&&icon(glyph),label);
-  const stop=()=>{view.receiving=false;view.received.clear();return refresh()};
-  const actions=view.receiving
-    ?h('div',{className:'row'},button('Cancel',stop),button('Add to stock',async()=>{
-        if(!view.received.size)throw Error('Type how many arrived');
-        const response=await api('receive',{changes:[...view.received].map(([pool,add])=>({pool,add}))});
-        await stop();toast(synced(response));
-      },{kind:'primary',glyph:'check'}))
-    :button('Receive delivery',()=>{view.receiving=true;return refresh()},{kind:'primary',glyph:'add_box'});
+  const start=mode=>{view.mode=mode;return refresh()};
+  const stop=()=>{view.entered.clear();view.note='';return start(null)};
+  const save=async()=>{
+    const sale=view.mode==='sale';
+    if(!view.entered.size)throw Error(sale?'Type how many you sold':'Type how many arrived');
+    const changes=[...view.entered].map(([pool,typed])=>({pool,add:sale?-typed:typed}));
+    const response=await api('receive',{changes,reason:view.mode,note:view.note});
+    await stop();toast(synced(response));
+  };
+  const actions=h('div',{className:'row'},view.mode
+    ?[button('Cancel',stop),button(view.mode==='sale'?'Take from stock':'Add to stock',save,{kind:'primary',glyph:'check'})]
+    :[button('Record sale',()=>start('sale'),{glyph:'remove'}),button('Receive delivery',()=>start('received'),{kind:'primary',glyph:'add_box'})]);
+  const note=view.mode==='sale'&&h('label',{className:'field'},'Note (optional)',
+    h('input',{type:'text',maxLength:80,value:view.note,placeholder:'Market stall, friend…',oninput:e=>{view.note=e.target.value}}));
   return [
     h('div',{className:'title'},h('h1',{},'Stock'),actions),
+    note,
     h('div',{className:'toolbar'},
       h('label',{className:'searchbox'},icon('search'),h('input',{type:'search',value:view.query,placeholder:'Black M, hoodie…','aria-label':'Search stock',oninput:e=>{view.query=e.target.value;draw()}})),
       h('div',{className:'segmented'},filter('all','All '+all.length),filter('low','Low '+tally('low'),'warning'),filter('out','Out '+tally('out'),'error'))),
