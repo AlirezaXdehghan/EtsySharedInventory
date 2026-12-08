@@ -1,6 +1,8 @@
 # Etsy Shared Inventory
 
 A minimal serverless web app to manage stock for made-to-order Etsy clothing from one physical inventory because Etsy is too lazy to implement something as trivial as this. It is the bare minimum to have a shared inventory, complete with webhooks that automatically register sales and update your stock so you don't lose another night's sleep because someone didn't update their stock and now it turned into a family crisis.
+
+
 <img width="2574" height="1874" alt="image" src="https://github.com/user-attachments/assets/e03a305d-a117-49c9-88eb-e2022b317fff" />
 
 ## Setup
