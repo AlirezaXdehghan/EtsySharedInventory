@@ -33,9 +33,24 @@ button,.button{display:inline-flex;align-items:center;justify-content:center;gap
 button:hover,.button:hover{filter:brightness(.94)}
 button:active,.button:active{filter:brightness(.86)}
 button:disabled{opacity:.4;cursor:default}
-button[aria-busy=true]{cursor:progress;opacity:.6}
-button[aria-busy=true] .icon{animation:spin 1s linear infinite}
+/* A waiting button trades its icon for the spinner; one without an icon shows the spinner in place of its label, at the same width. */
+button[aria-busy=true]{cursor:progress}
+button[aria-busy=true] .icon,.spinner{--glyph:url(/icons/progress_activity.svg);animation:spin .8s linear infinite}
+button[aria-busy=true]:not(:has(.icon)){position:relative}
+button[aria-busy=true]:not(:has(.icon)) span{visibility:hidden}
+button[aria-busy=true]:not(:has(.icon))::after{content:"";position:absolute;inset:0;margin:auto;width:1.25em;height:1.25em;background:currentColor;-webkit-mask:url(/icons/progress_activity.svg) center/contain no-repeat;mask:url(/icons/progress_activity.svg) center/contain no-repeat;animation:spin .8s linear infinite}
 @keyframes spin{to{rotate:1turn}}
+/* Stands where content is about to land, in its shape. */
+.skeleton{display:block;height:1em;border-radius:8px;background:var(--fill);animation:pulse 1s ease-in-out infinite alternate}
+.head .skeleton+.skeleton{margin-top:8px}
+.skeleton.heading{width:160px;height:2.125rem}
+.skeleton.line{width:60%}
+.skeleton.short{width:30%}
+.skeleton.block{height:116px}
+.skeleton.thumb{width:64px;height:64px;flex:none}
+@keyframes pulse{to{opacity:.4}}
+main.enter>*{animation:enter .2s cubic-bezier(.2,0,0,1) both}
+@keyframes enter{from{opacity:0;translate:0 8px}}
 .primary{background:var(--blue);color:#fff}
 .toolbar>[aria-pressed=true]{background:var(--yellow-wash);box-shadow:inset 0 0 0 1px var(--yellow)}
 .danger{color:var(--red)}
@@ -124,6 +139,14 @@ label.check{display:flex;gap:12px;align-items:center;font-size:.9375rem}
 #toast.failed{color:var(--red)}
 #progress{position:fixed;inset:auto 16px 88px auto;margin:0;width:min(360px,calc(100vw - 32px));padding:16px;border:0;border-radius:16px;background:var(--surface);color:var(--text);box-shadow:var(--shadow)}
 #progress:popover-open{display:flex;flex-direction:column;gap:8px}
-progress{width:100%;accent-color:var(--blue)}
+progress{-webkit-appearance:none;appearance:none;display:block;width:100%;height:4px;border:0;border-radius:2px;overflow:hidden;background:var(--fill)}
+progress::-webkit-progress-bar{background:none}
+progress::-webkit-progress-value{border-radius:2px;background:var(--blue);transition:width .2s cubic-bezier(.2,0,0,1)}
+progress::-moz-progress-bar{border-radius:2px;background:var(--blue)}
+/* Unknown length: a solid segment crosses the track. The one-colour gradient is only how CSS sizes and moves a fill. */
+progress:indeterminate{background:linear-gradient(var(--blue) 0 0) 0 0/40% 100% no-repeat var(--fill);animation:slide 1.2s cubic-bezier(.4,0,.2,1) infinite}
+progress:indeterminate::-moz-progress-bar{background:none}
+@keyframes slide{from{background-position:-67% 0}to{background-position:167% 0}}
 @media(min-width:768px){#progress{bottom:16px}}
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:opacity .2s!important}}
+/* A still segment would read as 40% done, so the track empties and the words beside it carry the wait. */
+@media(prefers-reduced-motion:reduce){*,::after{animation:none!important;transition:opacity .2s!important}progress:indeterminate{background:var(--fill)}}

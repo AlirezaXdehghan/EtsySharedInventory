@@ -1,4 +1,4 @@
-import {app,h,icon,api,button,openSheet,closeSheet,render,refresh,synced,toast} from './core.js';
+import {app,h,icon,skeleton,api,button,openSheet,closeSheet,render,refresh,synced,toast} from './core.js';
 import {groupListings,untrack,autoMatch,dropVanished,variantOf} from './grouping.js';
 
 const view={listings:null,draft:null,selected:new Set(),open:new Set(),query:'',progress:'',unmatched:false,matched:0,vanished:0};
@@ -13,17 +13,20 @@ const changed=()=>view.draft!==null&&links(view.draft)!==links(draftFromStatus()
 const products=listing=>listing.inventory.products.filter(p=>!p.is_deleted);
 const mappingOf=(listingId,productId)=>view.draft.mappings.find(m=>m.listingId===listingId&&m.productId===productId);
 const redraw=()=>{if(location.hash==='#listings')render()};
+// One standing line takes each new count, so the loading screen is drawn once and its motion never restarts.
+const status=h('p',{className:'muted',role:'status'});
+const report=text=>{const first=!view.progress;view.progress=status.textContent=text;if(first)redraw()};
 
 async function load(){
   const listings=[];
-  view.progress='Asking Etsy…';redraw();
+  report('Asking Etsy…');
   try{
     for(const state of ['active','sold_out']){
       for(let offset=0;offset!==null;){
         const page=await api('catalog?state='+state+'&offset='+offset);
         listings.push(...page.listings);
         offset=page.next;
-        view.progress=listings.length+' listings so far…';redraw();
+        report(listings.length+' listings so far…');
       }
     }
     view.listings=listings;
@@ -114,7 +117,10 @@ export function listingsView(){
   const title=extra=>h('div',{className:'title'},h('h1',{},'Listings'),extra);
   const card=(...content)=>h('section',{className:'card welcome'},...content);
   if(!app.status.connected)return [title(),card(h('p',{},'Connect your shop to see its listings.'),h('a',{className:'button primary',href:'/api/oauth/start'},icon('link'),'Connect Etsy'))];
-  if(view.progress)return [title(),card(h('progress',{}),h('p',{role:'status'},view.progress))];
+  if(view.progress)return [title(),
+    h('section',{className:'card'},h('progress',{'aria-label':'Loading listings'}),status),
+    h('div',{className:'cards','aria-hidden':'true'},[1,2,3].map(()=>h('section',{className:'card listing'},
+      h('div',{className:'head'},skeleton('thumb'),h('div',{},skeleton('line'),skeleton('short'))))))];
   if(!view.listings)return [title(),card(h('p',{},'Fetch your active and sold-out listings. This only reads.'),button('Load from Etsy',load,{kind:'primary',glyph:'refresh'}))];
   if(!changed())view.draft=draftFromStatus();
   const open=l=>products(l).some(p=>!mappingOf(l.listingId,String(p.product_id)));

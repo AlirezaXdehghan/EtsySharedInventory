@@ -16,7 +16,11 @@
   <a href="#settings"><i class="icon settings"></i><span>Settings</span></a>
   <p id="mode"></p>
 </nav>
-<main id="view" aria-busy="true"><p class="muted">Loading your stock…</p></main>
+<main id="view" aria-busy="true">
+  <div class="title"><span class="skeleton heading"></span></div>
+  <section class="card" role="status" aria-label="Loading your stock"><span class="skeleton line"></span><span class="skeleton block"></span></section>
+  <section class="card" aria-hidden="true"><span class="skeleton line short"></span><span class="skeleton block"></span></section>
+</main>
 <dialog id="sheet"></dialog>
 <div id="progress" popover="manual" role="status"></div>
 <div id="toast" popover="manual" role="status" aria-live="polite"></div>

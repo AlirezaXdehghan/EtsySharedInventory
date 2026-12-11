@@ -1,4 +1,4 @@
-import {app,h,icon,api,button,openSheet,refresh,sendWaiting} from './core.js';
+import {app,h,icon,skeleton,api,button,openSheet,refresh,sendWaiting} from './core.js';
 import {entry} from './stock.js';
 
 const listingLink=id=>h('a',{href:'https://www.etsy.com/listing/'+id,target:'_blank',rel:'noreferrer'},'Listing '+id);
@@ -24,10 +24,11 @@ async function sync(all){
 export function activityView(){
   const {issues,outbox,live,approved}=app.status;
   const waiting=Object.entries(outbox),review=Object.entries(issues),failed=waiting.filter(([,j])=>j.error);
-  const history=h('ul',{className:'list'},h('li',{className:'muted'},'Loading…'));
+  const history=h('ul',{className:'list','aria-busy':'true','aria-label':'Loading stock history'},[1,2,3].map(()=>h('li',{},skeleton('line'))));
+  const loaded=()=>{history.removeAttribute('aria-busy');history.removeAttribute('aria-label')};
   api('history').then(
-    list=>history.replaceChildren(...(list.length?list.map(entry):[h('li',{className:'muted'},'Counts, deliveries and orders will appear here.')])),
-    error=>history.replaceChildren(h('li',{},error.message)));
+    list=>{loaded();history.replaceChildren(...(list.length?list.map(entry):[h('li',{className:'muted'},'Counts, deliveries and orders will appear here.')]))},
+    error=>{loaded();history.replaceChildren(h('li',{},error.message))});
   return [
     h('div',{className:'title'},h('h1',{},'Activity')),
     review.length>0&&h('section',{className:'card'},h('header',{},h('h2',{},icon('warning'),'Needs you')),

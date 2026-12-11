@@ -12,6 +12,7 @@ export function h(tag,props={},...children){
   return node;
 }
 export const icon=name=>h('i',{className:'icon '+name,'aria-hidden':'true'});
+export const skeleton=(...shape)=>h('span',{className:['skeleton',...shape].join(' ')});
 
 export async function api(path,body){
   const response=await fetch('/api/'+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -50,6 +51,7 @@ export async function refresh(){
   app.status=await api('status');
   render();
 }
+let shown;
 export function render(){
   const name=app.views[location.hash.slice(1)]?location.hash.slice(1):'stock';
   for(const link of document.querySelectorAll('nav a')){
@@ -61,6 +63,11 @@ export function render(){
   document.getElementById('mode').textContent=app.status.live?'Live: Etsy quantities update':'Practice mode: Etsy is not changed';
   const main=document.getElementById('view');
   main.removeAttribute('aria-busy');
+  // Only arriving on a screen animates; redrawing the one already open does not.
+  if(name!==shown){
+    shown=name;main.classList.add('enter');
+    main.addEventListener('animationend',()=>main.classList.remove('enter'),{once:true});
+  }
   main.replaceChildren(...[app.views[name]()].flat().filter(Boolean));
 }
 function showProgress(done,total,failed){
