@@ -30,15 +30,15 @@ export async function createApp(env=process.env,options={}){
         if(!match||match[1]!==String(env.ETSY_SHOP_ID))return json({error:'Unexpected receipt URL'},400);
         const receiptId=match[2];
         if(event.event_type==='order.canceled'){
-          await repo.mutate(d=>{d.issues['cancel:'+receiptId]={reason:'Cancellation: verify whether stock can be restored',eventId};d.events[eventId]={receiptId,status:'review'}});
+          await repo.mutate(d=>{d.issues['cancel:'+receiptId]={reason:'Cancellation: verify whether stock can be restored',eventId};d.events[eventId]={receiptId,status:'review'}},{issue:'cancel:'+receiptId});
           return json({accepted:true});
         }
         const receipt=await etsy.receipt(receiptId);
         if(String(receipt.receipt_id)!==receiptId||(receipt.shop_id!=null&&String(receipt.shop_id)!==String(env.ETSY_SHOP_ID)))throw Error('Receipt mismatch');
         const result=await repo.mutate(d=>{const r=applyReceipt(d,receipt,eventId);d.events[eventId]={receiptId,status:r.review?'review':'allocated'};return r});
         if(live&&!result.review){
-          try{const result=await sync.drain();if(result.pending)return json({error:'Sync pending; retry'},503);await repo.mutate(d=>{delete d.issues['sync:'+receiptId]})}
-          catch{await repo.mutate(d=>{d.issues['sync:'+receiptId]={reason:'Sync failed; use dashboard to retry',eventId}});return json({error:'Sync failed; retry'},503)}
+          try{const result=await sync.drain();if(result.pending)return json({error:'Sync pending; retry'},503);await repo.mutate(d=>{delete d.issues['sync:'+receiptId]},{issue:'sync:'+receiptId})}
+          catch{await repo.mutate(d=>{d.issues['sync:'+receiptId]={reason:'Sync failed; use dashboard to retry',eventId}},{issue:'sync:'+receiptId});return json({error:'Sync failed; retry'},503)}
         }
         return json({accepted:true,...result});
       }
@@ -46,7 +46,7 @@ export async function createApp(env=process.env,options={}){
       if(path==='/api/oauth/callback'&&method==='GET'){
         const state=url.searchParams.get('state'),code=url.searchParams.get('code');
         if(!state||!code)return json({error:'Invalid OAuth callback'},401);
-        const verifier=await repo.mutate(d=>{if(!d.oauth||d.oauth.expires<Date.now()||!equal(state,d.oauth.state))throw Error('Invalid OAuth state');const v=d.oauth.verifier;delete d.oauth;return v});
+        const verifier=await repo.mutate(d=>{if(!d.oauth||d.oauth.expires<Date.now()||!equal(state,d.oauth.state))throw Error('Invalid OAuth state');const v=d.oauth.verifier;delete d.oauth;return v},{});
         await etsy.exchange({grant_type:'authorization_code',code,redirect_uri:origin+'/api/oauth/callback',code_verifier:verifier});
         return redirect('/');
       }
@@ -56,11 +56,12 @@ export async function createApp(env=process.env,options={}){
       if(file)return new Response(file.body,{headers:{...headers,'Content-Type':file.type}});
       if(path==='/api/oauth/start'&&method==='GET'){
         if(!env.ETSY_KEYSTRING)throw Error('Configure Etsy credentials');
-        const value=oauthState();await repo.mutate(d=>{d.oauth={state:value.state,verifier:value.verifier,expires:Date.now()+600000}});
+        const value=oauthState();await repo.mutate(d=>{d.oauth={state:value.state,verifier:value.verifier,expires:Date.now()+600000}},{});
         return redirect('https://www.etsy.com/oauth/connect?'+new URLSearchParams({response_type:'code',redirect_uri:origin+'/api/oauth/callback',scope:'listings_r listings_w transactions_r shops_r',client_id:env.ETSY_KEYSTRING,state:value.state,code_challenge:value.challenge,code_challenge_method:'S256'}));
       }
       if(path==='/api/status'&&method==='GET'){
-        const {data}=await repo.read();return json({live,connected:!!data.token,approved:data.approved,pools:data.pools,mappings:data.mappings,issues:data.issues,outbox:data.outbox,revision:data.stockRevision,syncing:!!data.syncLock,orders:Object.keys(data.orders).length,
+        const [{data},orders]=await Promise.all([repo.read(),repo.orderCount()]);
+        return json({live,connected:!!data.token,approved:data.approved,pools:data.pools,mappings:data.mappings,issues:data.issues,outbox:data.outbox,revision:data.stockRevision,syncing:!!data.syncLock,orders,
           webhooks:[env.ETSY_WEBHOOK_SECRET,env.ETSY_PAID_WEBHOOK_SECRET,env.ETSY_CANCELED_WEBHOOK_SECRET].some(Boolean)});
       }
       if(path==='/api/history'&&method==='GET')return json(await repo.history());
@@ -75,8 +76,9 @@ export async function createApp(env=process.env,options={}){
         const input=JSON.parse(raw);
         if(path==='/api/mapping'){
           if(input.confirm!==true)throw Error('Explicit approval required');
-          if((await repo.read()).data.approved&&!Number.isSafeInteger(input.revision))throw Error('Refresh before editing existing groups');
-          const catalog=await catalogFor(etsy,(await repo.read()).data,input.mappings);
+          const {data}=await repo.read();
+          if(data.approved&&!Number.isSafeInteger(input.revision))throw Error('Refresh before editing existing groups');
+          const catalog=await catalogFor(etsy,data,input.mappings);
           await repo.mutate(d=>approveMapping(d,input,catalog));
           return json({approved:true});
         }
@@ -95,7 +97,7 @@ export async function createApp(env=process.env,options={}){
           return json({updated:true});
         }
         if(path==='/api/threshold'){await repo.mutate(d=>setLowAt(d,input));return json({updated:true})}
-        if(path==='/api/dismiss'){await repo.mutate(d=>{delete d.issues[String(input.key)]});return json({updated:true})}
+        if(path==='/api/dismiss'){await repo.mutate(d=>{delete d.issues[String(input.key)]},{issue:String(input.key)});return json({updated:true})}
         if(path==='/api/sync'){if(input.confirm!==true)throw Error('Confirmation required');return json(await sync.drain({all:input.all===true,only:Array.isArray(input.listings)?input.listings.map(String):null}))}
       }
       return json({error:'Not found'},404);

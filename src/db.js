@@ -38,15 +38,16 @@ export function driverFromEnvironment(env){
   throw Error('Unsupported database provider');
 }
 
-async function snapshot(db){
-  const [state,groups,members,orders,events,issues,jobs]=await Promise.all([
+// A scope names the only rows wanted beside the state row: {} for none, {issue:key}, {job:listingId}.
+// Without one, groups, members, issues and jobs are all loaded. Paid orders and webhook events never are.
+async function snapshot(db,scope){
+  const one=(table,keyField,key)=>key===undefined?[]:table.findMany({where:{[keyField]:key}});
+  const [state,groups,members,issues,jobs]=await Promise.all([
     db.inventoryState.findUniqueOrThrow({where:{id:1}}),
-    db.inventoryGroup.findMany(),
-    db.inventoryMember.findMany({include:{aliases:true}}),
-    db.paidOrder.findMany({include:{demands:true}}),
-    db.webhookEvent.findMany(),
-    db.reviewIssue.findMany(),
-    db.syncJob.findMany()
+    scope?[]:db.inventoryGroup.findMany(),
+    scope?[]:db.inventoryMember.findMany({include:{aliases:true}}),
+    scope?one(db.reviewIssue,'key',scope.issue):db.reviewIssue.findMany(),
+    scope?one(db.syncJob,'listingId',scope.job):db.syncJob.findMany()
   ]);
   return {version:state.version,data:{
     stockRevision:state.stockRevision,approved:state.approved,
@@ -55,13 +56,28 @@ async function snapshot(db){
     ...(state.syncLock?{syncLock:{lock:state.syncLock,started:Number(state.syncStarted)}}:{}),
     pools:indexed(groups,'key',({key,...g})=>g),
     mappings:indexed(members,'key',({key,signature,sku,aliases,...m})=>({...m,...(signature===null?{}:{signature}),...(sku===null?{}:{sku}),aliases:aliases.map(a=>a.productId)})),
-    orders:indexed(orders,'receiptId',o=>({eventId:o.eventId,demand:Object.fromEntries(o.demands.map(d=>[d.poolKey,d.quantity]))})),
-    events:indexed(events,'eventId',({eventId,...e})=>e),
     issues:indexed(issues,'key',({key,...i})=>i),
     outbox:indexed(jobs,'listingId',({listingId,error,...j})=>({...j,...(error===null?{}:{error})})),
     // Append-only: mutations add to it, history() reads it.
     log:[]
   }};
+}
+async function paidOrders(db,receiptIds){
+  if(!receiptIds.length)return {};
+  const orders=await db.paidOrder.findMany({where:{receiptId:{in:receiptIds}},include:{demands:true}});
+  return indexed(orders,'receiptId',o=>({eventId:o.eventId,demand:Object.fromEntries(o.demands.map(d=>[d.poolKey,d.quantity]))}));
+}
+// The ledger grows with every sale, so a mutation sees only the receipts it asks about.
+// Every receipt id it reads, writes or deletes is noted here and looked up afterwards.
+function notingAsked(orders,asked){
+  const note=key=>{if(typeof key==='string')asked.add(key)};
+  return new Proxy(orders,{
+    has(target,key){note(key);return Reflect.has(target,key)},
+    get(target,key){note(key);return Reflect.get(target,key)},
+    // Object.hasOwn and assignment both arrive here.
+    getOwnPropertyDescriptor(target,key){note(key);return Reflect.getOwnPropertyDescriptor(target,key)},
+    deleteProperty(target,key){note(key);return Reflect.deleteProperty(target,key)}
+  });
 }
 const groupRow=(key,g)=>({key,quantity:g.quantity,label:g.label,brand:g.brand??'',garment:g.garment??'',color:g.color??'',size:g.size??'',lowAt:g.lowAt??0});
 const memberRow=(key,m)=>({key,listingId:m.listingId??key.split(':')[0],productId:m.productId??key.split(':')[1],pool:m.pool,units:m.units,signature:nullable(m.signature),sku:nullable(m.sku)});
@@ -110,8 +126,9 @@ async function persist(db,previous,next,version){
     await db.paidOrder.create({data:{receiptId,eventId:order.eventId,demands:{create:Object.entries(order.demand).map(([poolKey,quantity])=>({poolKey,quantity}))}}});
   }
   if(Object.keys(previous.orders).some(key=>!Object.hasOwn(next.orders,key)))throw Error('Paid order ledger is immutable');
+  // A delivery Etsy repeats carries the same event id; the last outcome wins.
+  for(const [eventId,event] of Object.entries(next.events))await db.webhookEvent.upsert({where:{eventId},create:{eventId,...event},update:event});
   for(const [table,keyField,before,after,row] of [
-    [db.webhookEvent,'eventId',previous.events,next.events,(eventId,e)=>({eventId,...e})],
     [db.reviewIssue,'key',previous.issues,next.issues,(key,i)=>({key,...i})],
     [db.syncJob,'listingId',previous.outbox,next.outbox,jobRow]
   ]){
@@ -125,17 +142,33 @@ export async function repository(driver){
   await db.inventoryState.upsert({where:{id:1},create:{id:1},update:{}});
   const transaction=fn=>db.$transaction(fn,{isolationLevel:'Serializable',maxWait:5000,timeout:25000});
   return {
-    read:()=>transaction(snapshot),
+    // A scoped read is one or two single-row lookups and needs no transaction.
+    read:scope=>scope?snapshot(db,scope):transaction(snapshot),
     history:(take=200)=>db.stockLog.findMany({orderBy:{id:'desc'},take}),
-    async mutate(fn){
+    orderCount:()=>db.paidOrder.count(),
+    jobCount:()=>db.syncJob.count(),
+    async mutate(fn,scope){
       // Domain logic runs against a consistent snapshot. A serializable transaction plus
       // the state version guards cross-instance edits and commits all affected rows together.
+      // Every mutation, whatever its scope, rewrites the state row under that version,
+      // so two concurrent ones always collide there and the loser runs again.
       for(let attempt=0;attempt<8;attempt++){
         try{return await transaction(async tx=>{
-          const {version,data}=await snapshot(tx),previous=structuredClone(data);
-          const result=fn(data);
-          await persist(tx,previous,data,version);
-          return result;
+          const {version,data:previous}=await snapshot(tx,scope);
+          previous.orders={};previous.events={};
+          for(;;){
+            const asked=new Set(),data=structuredClone(previous),orders=data.orders;
+            data.orders=notingAsked(orders,asked);
+            const result=fn(data);
+            data.orders=orders;
+            const found=await paidOrders(tx,[...asked].filter(receiptId=>!Object.hasOwn(previous.orders,receiptId)));
+            // Nothing it asked about was on record, so what it saw was the truth.
+            if(!Object.keys(found).length){
+              await persist(tx,previous,data,version);
+              return result;
+            }
+            Object.assign(previous.orders,found);
+          }
         })}
         catch(error){
           if(!retryable(error)||attempt===7)throw error;

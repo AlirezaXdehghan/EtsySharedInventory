@@ -92,3 +92,16 @@ test('a batch sends only the listings it names',async()=>{
   assert.deepEqual(writes,['2']);assert.equal(result.remaining,1);
   await driver.close();
 });
+test('each synced listing costs two row lookups and one mutation, and never reads the ledger',async()=>{
+  const driver=sqliteDriver();const calls=[],starts=[];
+  const client=driver.client.$extends({query:{$allModels:{$allOperations({model,operation,args,query}){calls.push(model+'.'+operation);return query(args)}}}});
+  const repo=await repository({client});await repo.mutate(d=>approveMapping(d,approval,catalogMembers(catalog)));
+  const etsy={inventory:async listing=>{starts.push(calls.length);return structuredClone(catalog[Number(listing)-1].inventory)},update:async(listing,body)=>({products:body.products.map((p,i)=>({...p,product_id:catalog[Number(listing)-1].inventory.products[i].product_id,offerings:p.offerings.map(o=>({...o,price:{amount:Math.round(o.price*100),divisor:100}}))}))})};
+  calls.length=0;
+  const result=await syncService(repo,etsy,true).drain();
+  assert.equal(result.remaining,0);
+  assert.deepEqual(calls.slice(starts[0],starts[1]),['InventoryState.findUniqueOrThrow','SyncJob.findMany',
+    'InventoryState.findUniqueOrThrow','InventoryGroup.findMany','InventoryMember.findMany','ReviewIssue.findMany','SyncJob.findMany','InventoryState.updateMany','SyncJob.deleteMany']);
+  assert.equal(calls.some(call=>/PaidOrder|OrderDemand|WebhookEvent/.test(call)),false);
+  await driver.close();
+});

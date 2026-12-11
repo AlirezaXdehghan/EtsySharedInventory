@@ -77,3 +77,21 @@ test('a sale outside Etsy takes stock once and never below zero',async()=>{
   assert.deepEqual([last.delta,last.reason,last.ref],[-3,'sale','market']);
   await driver.close();
 });
+test('status counts paid orders, and a redelivered event is accepted again',async()=>{
+  const {app,repo,driver}=await fixture();await repo.mutate(d=>approveMapping(d,input));
+  const status=async()=>(await app(request('/api/status'))).json();
+  assert.equal((await status()).orders,0);
+  const deliver=(body,id)=>app(request('/api/webhooks/etsy',body,false,signed(body,id)));
+  assert.deepEqual(await (await deliver(event,'evt1')).json(),{accepted:true,allocated:true,demand:{black:4}});
+  assert.deepEqual(await (await deliver(event,'evt1')).json(),{accepted:true,duplicate:true});
+  const canceled=JSON.stringify({event_type:'order.canceled',shop_id:7,resource_url:'https://api.etsy.com/v3/application/shops/7/receipts/8'});
+  assert.equal((await deliver(canceled,'evt3')).status,200);
+  assert.equal((await deliver(canceled,'evt3')).status,200);
+  const now=await status();
+  assert.equal(now.orders,1);assert.equal(now.pools.black.quantity,6);
+  assert.deepEqual(now.issues,{'cancel:8':{reason:'Cancellation: verify whether stock can be restored',eventId:'evt3'}});
+  assert.equal(await driver.client.webhookEvent.count(),2);
+  assert.equal((await app(request('/api/dismiss',{key:'cancel:8'}))).status,200);
+  assert.deepEqual((await status()).issues,{});
+  await driver.close();
+});
