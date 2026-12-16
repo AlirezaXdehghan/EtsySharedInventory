@@ -28,7 +28,7 @@ a{color:var(--blue)}
 .icon.chevron_right{--glyph:url(/icons/chevron_right.svg)}.icon.visibility{--glyph:url(/icons/visibility.svg)}
 .icon.edit{--glyph:url(/icons/edit.svg)}.icon.delete{--glyph:url(/icons/delete.svg)}
 
-button,.button,input,select{font:inherit;color:inherit;min-height:44px;border:0;border-radius:12px}
+button,.button,input,select,textarea{font:inherit;color:inherit;min-height:44px;border:0;border-radius:12px}
 button,.button{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 16px;background:var(--fill);font-weight:500;text-decoration:none;cursor:pointer;transition:filter .1s ease-out}
 button:hover,.button:hover{filter:brightness(.94)}
 button:active,.button:active{filter:brightness(.86)}
@@ -57,7 +57,12 @@ main.enter>*{animation:enter .2s cubic-bezier(.2,0,0,1) both}
 summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}
 .editor{display:flex;flex-direction:column;gap:12px}
 .plain{background:none;min-width:44px;padding:0}
-input,select{background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);padding:0 12px;max-width:100%;min-width:0}
+input,select,textarea{background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);padding:0 12px;max-width:100%;min-width:0}
+textarea{width:100%;padding:12px;line-height:1.4;resize:vertical}
+.actions{display:flex;justify-content:flex-end}
+.grow{flex:1;min-width:0}
+.switch{min-width:72px}
+.switch[aria-checked=true]{background:var(--blue);color:#fff}
 input[type=checkbox]{width:22px;height:22px;min-height:0;flex:none;accent-color:var(--blue)}
 :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 

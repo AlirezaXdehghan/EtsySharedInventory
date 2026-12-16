@@ -2,6 +2,7 @@ import { driverFromEnvironment,repository } from './db.js';
 import { approveMapping,applyReceipt,adjustGroup,receiveStock,setLowAt,editGrouping } from './domain.js';
 import { catalogFor } from './catalog.js';
 import { asset } from './assets.js';
+import { messageSettings,saveMessage } from './message.js';
 import { syncService } from './sync.js';
 import { etsyClient } from './etsy.js';
 import { authorized,verifyWebhook,oauthState,equal } from './security.js';
@@ -57,11 +58,11 @@ export async function createApp(env=process.env,options={}){
       if(path==='/api/oauth/start'&&method==='GET'){
         if(!env.ETSY_KEYSTRING)throw Error('Configure Etsy credentials');
         const value=oauthState();await repo.mutate(d=>{d.oauth={state:value.state,verifier:value.verifier,expires:Date.now()+600000}},{});
-        return redirect('https://www.etsy.com/oauth/connect?'+new URLSearchParams({response_type:'code',redirect_uri:origin+'/api/oauth/callback',scope:'listings_r listings_w transactions_r shops_r',client_id:env.ETSY_KEYSTRING,state:value.state,code_challenge:value.challenge,code_challenge_method:'S256'}));
+        return redirect('https://www.etsy.com/oauth/connect?'+new URLSearchParams({response_type:'code',redirect_uri:origin+'/api/oauth/callback',scope:'listings_r listings_w transactions_r shops_r shops_w',client_id:env.ETSY_KEYSTRING,state:value.state,code_challenge:value.challenge,code_challenge_method:'S256'}));
       }
       if(path==='/api/status'&&method==='GET'){
         const [{data},orders]=await Promise.all([repo.read(),repo.orderCount()]);
-        return json({live,connected:!!data.token,approved:data.approved,pools:data.pools,mappings:data.mappings,issues:data.issues,outbox:data.outbox,revision:data.stockRevision,syncing:!!data.syncLock,orders,
+        return json({live,connected:!!data.token,approved:data.approved,pools:data.pools,mappings:data.mappings,issues:data.issues,outbox:data.outbox,revision:data.stockRevision,syncing:!!data.syncLock,orders,message:messageSettings(data),
           webhooks:[env.ETSY_WEBHOOK_SECRET,env.ETSY_PAID_WEBHOOK_SECRET,env.ETSY_CANCELED_WEBHOOK_SECRET].some(Boolean)});
       }
       if(path==='/api/history'&&method==='GET')return json(await repo.history());
@@ -97,6 +98,7 @@ export async function createApp(env=process.env,options={}){
           return json({updated:true});
         }
         if(path==='/api/threshold'){await repo.mutate(d=>setLowAt(d,input));return json({updated:true})}
+        if(path==='/api/message')return json(await saveMessage(repo,etsy,live,input));
         if(path==='/api/dismiss'){await repo.mutate(d=>{delete d.issues[String(input.key)]},{issue:String(input.key)});return json({updated:true})}
         if(path==='/api/sync'){if(input.confirm!==true)throw Error('Confirmation required');return json(await sync.drain({all:input.all===true,only:Array.isArray(input.listings)?input.listings.map(String):null}))}
       }

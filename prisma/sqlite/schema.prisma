@@ -19,6 +19,9 @@ model InventoryState {
   oauthExpires  BigInt?
   syncLock      String?
   syncStarted   BigInt?
+  saleMessage       String?
+  saleMessageOn     Boolean @default(false)
+  saleMessageBefore String?
 }
 
 model InventoryGroup {

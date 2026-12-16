@@ -58,8 +58,9 @@ export function etsyClient(env,repo,fetcher=fetch){
     return fresh(token)?(cached=token):exchange({grant_type:'refresh_token',refresh_token:token.refresh_token});
   };
   const request=async(path,method='GET',body)=>{
+    const form=body instanceof URLSearchParams;
     configured();const token=await getToken();
-    const response=await paced(base+path,{method,headers:{'x-api-key':env.ETSY_KEYSTRING+':'+env.ETSY_SHARED_SECRET,Authorization:'Bearer '+token.access_token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),redirect:'error'});
+    const response=await paced(base+path,{method,headers:{'x-api-key':env.ETSY_KEYSTRING+':'+env.ETSY_SHARED_SECRET,Authorization:'Bearer '+token.access_token,'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},...(body?{body:form?body:JSON.stringify(body)}:{}),redirect:'error'});
     if(!response.ok){
       // Etsy names the rejected field in `error`; a bare status cannot be acted on. Nothing else of the body is kept.
       const reason=(await response.json().catch(()=>null))?.error;
@@ -68,7 +69,20 @@ export function etsyClient(env,repo,fetcher=fetch){
     return response.json();
   };
   const shop='/shops/'+env.ETSY_SHOP_ID;
+  const writeShop=async fields=>{
+    for(let retried=false;;retried=true){
+      try{return await request(shop,'PUT',new URLSearchParams(fields))}
+      catch(error){
+        if(!/status 403|insufficient_scope/.test(error.message))throw error;
+        // Another instance may have reconnected with the permission while this one kept the older login.
+        if(retried)throw Error('Etsy refused. Press Reconnect above to let the app edit your shop, then try again');
+        cached=undefined;
+      }
+    }
+  };
   return {exchange,request,
+    saleMessage:async()=>(await request(shop)).sale_message,
+    setSaleMessage:async text=>(await writeShop({sale_message:text})).sale_message,
     // One request carries 100 listings with inventory and images (getListingsByShop `includes`).
     async catalogPage(state,offset){
       const page=await request(shop+'/listings?state='+state+'&limit=100&offset='+offset+'&includes=Inventory,Images');

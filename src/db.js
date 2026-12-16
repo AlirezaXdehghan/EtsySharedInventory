@@ -54,6 +54,8 @@ async function snapshot(db,scope){
     ...(state.token?{token:state.token}:{}),
     ...(state.oauthState?{oauth:{state:state.oauthState,verifier:state.oauthVerifier,expires:Number(state.oauthExpires)}}:{}),
     ...(state.syncLock?{syncLock:{lock:state.syncLock,started:Number(state.syncStarted)}}:{}),
+    ...(state.saleMessage===null?{}:{saleMessage:state.saleMessage}),saleMessageOn:state.saleMessageOn,
+    ...(state.saleMessageBefore===null?{}:{saleMessageBefore:state.saleMessageBefore}),
     pools:indexed(groups,'key',({key,...g})=>g),
     mappings:indexed(members,'key',({key,signature,sku,aliases,...m})=>({...m,...(signature===null?{}:{signature}),...(sku===null?{}:{sku}),aliases:aliases.map(a=>a.productId)})),
     issues:indexed(issues,'key',({key,...i})=>i),
@@ -101,7 +103,8 @@ async function persist(db,previous,next,version){
   const lock=await db.inventoryState.updateMany({where:{id:1,version},data:{
     version:{increment:1},stockRevision:next.stockRevision,approved:next.approved,token:nullable(next.token),
     oauthState:nullable(next.oauth?.state),oauthVerifier:nullable(next.oauth?.verifier),oauthExpires:integer(next.oauth?.expires),
-    syncLock:nullable(next.syncLock?.lock),syncStarted:integer(next.syncLock?.started)
+    syncLock:nullable(next.syncLock?.lock),syncStarted:integer(next.syncLock?.started),
+    saleMessage:nullable(next.saleMessage),saleMessageOn:!!next.saleMessageOn,saleMessageBefore:nullable(next.saleMessageBefore)
   }});
   if(lock.count!==1)throw Error('Concurrent update; retry');
   // Parents first; members removed before obsolete groups. Historical order demands are immutable.
